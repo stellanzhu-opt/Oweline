@@ -1,0 +1,54 @@
+import { formatUsd } from "@/lib/utils";
+
+export type Tone = "friendly" | "firm" | "final";
+
+export interface DunningEmailInput {
+  brandName: string;
+  customerName: string | null;
+  invoiceRef: string;
+  amountDueCents: number;
+  dueDate: Date;
+  hostedUrl: string | null;
+  tone: Tone;
+  category: string;
+  unsubscribeUrl: string;
+}
+
+const TONE_OPENING: Record<Tone, string> = {
+  friendly: "Just a quick, friendly nudge about an open invoice.",
+  firm: "Our records show this invoice is now past due and needs attention.",
+  final: "This is a final reminder before we pause work and escalate this invoice internally.",
+};
+
+export function buildDunningEmail(input: DunningEmailInput): { subject: string; html: string } {
+  const name = input.customerName ?? "there";
+  const amount = formatUsd(input.amountDueCents);
+  const due = input.dueDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const link = input.hostedUrl ?? "#";
+  const subject =
+    input.tone === "final"
+      ? `Final reminder: Invoice ${input.invoiceRef} (${amount}) is past due`
+      : `Reminder: Invoice ${input.invoiceRef} (${amount}) ${input.tone === "firm" ? "is past due" : "from " + input.brandName}`;
+
+  const html = `
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#111">
+  <h2 style="margin:0 0 12px">${input.brandName}</h2>
+  <p>Hi ${name},</p>
+  <p>${TONE_OPENING[input.tone]}</p>
+  <table style="width:100%;border-collapse:collapse;margin:16px 0">
+    <tr><td style="padding:6px 0;color:#555">Invoice</td><td style="text-align:right">${input.invoiceRef}</td></tr>
+    <tr><td style="padding:6px 0;color:#555">Amount due</td><td style="text-align:right"><strong>${amount}</strong></td></tr>
+    <tr><td style="padding:6px 0;color:#555">Due date</td><td style="text-align:right">${due}</td></tr>
+    <tr><td style="padding:6px 0;color:#555">Category</td><td style="text-align:right">${input.category.replace("_", " ")}</td></tr>
+  </table>
+  <p style="margin:20px 0">
+    <a href="${link}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block">View & pay invoice</a>
+  </p>
+  <p style="color:#555;font-size:13px">If you have already paid or arranged payment, please disregard this message — or reply directly and it will reach ${input.brandName} immediately.</p>
+  <hr style="border:none;border-top:1px solid #eee;margin:24px 0" />
+  <p style="color:#999;font-size:12px">This reminder was sent on behalf of ${input.brandName} via ChargeRecover.
+  <a href="${input.unsubscribeUrl}" style="color:#999">Unsubscribe from payment reminders</a>.</p>
+</div>`.trim();
+
+  return { subject, html };
+}

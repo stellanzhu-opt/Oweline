@@ -1,0 +1,71 @@
+import Stripe from "stripe";
+import { eq, and } from "drizzle-orm";
+import { db } from "@/db";
+import { stripeConnections, invoices, customers } from "@/db/schema";
+import type { StripeProvider } from "./provider";
+import { encrypt, decrypt } from "@/lib/crypto";
+
+export function getStripe(secretKey = process.env.STRIPE_SECRET_KEY) {
+  if (!secretKey) throw new Error("STRIPE_SECRET_KEY is required in live mode");
+  return new Stripe(secretKey);
+}
+
+export function startOAuthUrl(state: string): string {
+  const clientId = process.env.STRIPE_CLIENT_ID;
+  if (!clientId) throw new Error("STRIPE_CLIENT_ID is required in live mode");
+  const redirectUri = process.env.NEXT_PUBLIC_APP_URL + "/api/stripe/oauth/callback";
+  const params = new URLSearchParams({ response_type: "code", client_id: clientId, scope: "read_only", state, redirect_uri: redirectUri });
+  return "https://connect.stripe.com/oauth/authorize?" + params.toString();
+}
+
+export async function exchangeCode(code: string): Promise<{ accountId: string; accessToken: string; scope: string }> {
+  const stripe = getStripe();
+  const resp = await stripe.oauth.token({ code, grant_type: "authorization_code" });
+  if (!resp.stripe_user_id || !resp.access_token) throw new Error("Stripe OAuth exchange failed");
+  return { accountId: resp.stripe_user_id, accessToken: resp.access_token, scope: resp.scope ?? "read_only" };
+}
+
+function accessTokenFor(conn: { accessTokenEncrypted: string | null }): string | undefined {
+  return conn.accessTokenEncrypted ? decrypt(conn.accessTokenEncrypted) : undefined;
+}
+
+export const liveProvider: StripeProvider = {
+  mode: "live",
+  async reconcile(connectionId: string) {
+    const [conn] = await db.select().from(stripeConnections).where(eq(stripeConnections.id, connectionId));
+    if (!conn?.stripeAccountId) throw new Error("Connection not authorized");
+    const stripe = getStripe();
+    const opts = { stripeAccount: conn.stripeAccountId, accessToken: accessTokenFor(conn) };
+    let synced = 0;
+    for await (const inv of stripe.invoices.list({ status: "open", limit: 100 }, { stripeAccount: opts.stripeAccount })) {
+      const [existing] = await db.select().from(invoices).where(eq(invoices.stripeInvoiceId, inv.id));
+      if (!existing) {
+        let customerId: string | null = null;
+        if (inv.customer) {
+          const [cust] = await db
+            .insert(customers)
+            .values({ connectionId, stripeCustomerId: inv.customer as string, email: "unknown@customer" })
+            .onConflictDoUpdate({
+              target: [customers.connectionId, customers.stripeCustomerId],
+              set: { connectionId },
+            })
+            .returning({ id: customers.id });
+          customerId = cust?.id ?? null;
+        }
+        await db.insert(invoices).values({
+          connectionId,
+          stripeInvoiceId: inv.id,
+          customerId: customerId ?? "",
+          amountDue: inv.amount_due,
+          status: inv.status as string,
+          dueDate: new Date((inv.due_date ?? Math.floor(Date.now() / 1000)) * 1000),
+          hostedUrl: inv.hosted_invoice_url ?? null,
+          createdAtStripe: new Date(inv.created * 1000),
+        });
+        synced++;
+      }
+    }
+    await db.update(stripeConnections).set({ lastSyncAt: new Date() }).where(and(eq(stripeConnections.id, connectionId)));
+    return { synced };
+  },
+};
