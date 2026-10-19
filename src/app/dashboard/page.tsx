@@ -1,19 +1,27 @@
 import Link from "next/link";
-import { getReadyDb } from "@/db";
-import { db } from "@/db";
+import { getReadyDb, db } from "@/db";
 import { invoices, customers, paymentFailures, dunningEvents, emailOutbox } from "@/db/schema";
-import { eq, sql, desc, and } from "drizzle-orm";
+import { eq, sql, desc } from "drizzle-orm";
 import { daysBetween, formatUsd } from "@/lib/utils";
 import { getDemoOrg } from "@/lib/audit";
 import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge, Table, Th, Td } from "@/components/ui";
 import { AgingChart } from "@/components/aging-chart";
+import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
+const STATUS_VARIANT: Record<string, "success" | "warning" | "muted"> = {
+  sent: "success",
+  awaiting_approval: "warning",
+};
+
 export default async function OverviewPage() {
   await getReadyDb();
-  const org = (await getDemoOrg())!;
+  await getDemoOrg();
+  const lang = await getLang();
+  const t = createT(lang);
+
   const allInv = await db
     .select({ inv: invoices, cust: customers })
     .from(invoices)
@@ -54,45 +62,45 @@ export default async function OverviewPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Overview</h1>
-          <p className="text-sm text-gray-500">Cash you&apos;re waiting on, and what follow-up already got back.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t("ov.title")}</h1>
+          <p className="text-sm text-gray-500">{t("ov.sub")}</p>
         </div>
         <div className="flex gap-2">
-          <form action={runReconcileAction}><Button variant="outline" size="sm" type="submit">Sync now</Button></form>
-          <form action={runDunningNowAction}><Button size="sm" type="submit">Run dunning cycle</Button></form>
+          <form action={runReconcileAction}><Button variant="outline" size="sm" type="submit">{t("ov.syncNow")}</Button></form>
+          <form action={runDunningNowAction}><Button size="sm" type="submit">{t("ov.runCycle")}</Button></form>
         </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Outstanding" value={formatUsd(outstanding)} sub="open invoices" />
-        <StatCard label="Overdue" value={formatUsd(overdue)} tone="text-red-600" sub="past due date" />
-        <StatCard label="Recovered · Stripe auto" value={String(stripeAuto)} sub="resolved failures" />
-        <StatCard label="Recovered · our follow-up" value={String(ourFlow)} tone="text-emerald-600" sub="after dunning email" />
+        <StatCard label={t("ov.statOutstanding")} value={formatUsd(outstanding)} sub={t("ov.statOutstandingSub")} />
+        <StatCard label={t("ov.statOverdue")} value={formatUsd(overdue)} tone="text-red-600" sub={t("ov.statOverdueSub")} />
+        <StatCard label={t("ov.statAuto")} value={String(stripeAuto)} sub={t("ov.statAutoSub")} />
+        <StatCard label={t("ov.statOurs")} value={String(ourFlow)} tone="text-emerald-600" sub={t("ov.statOursSub")} />
       </div>
 
       <Card>
-        <CardHeader><CardTitle>Overdue aging</CardTitle></CardHeader>
-        <CardContent><AgingChart data={buckets} /></CardContent>
+        <CardHeader><CardTitle>{t("ov.agingTitle")}</CardTitle></CardHeader>
+        <CardContent><AgingChart data={buckets} tooltipLabel={t("ov.agingTooltip")} /></CardContent>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>Recent dunning activity</CardTitle>
-            <Link href="/dashboard/approvals" className="text-xs font-medium text-indigo-600 hover:underline">View queue →</Link>
+            <CardTitle>{t("ov.recentTitle")}</CardTitle>
+            <Link href="/dashboard/approvals" className="text-xs font-medium text-indigo-600 hover:underline">{t("ov.viewQueue")}</Link>
           </CardHeader>
           <CardContent>
             <Table>
-              <thead><tr><Th>Customer</Th><Th>Status</Th><Th className="text-right">Invoice</Th></tr></thead>
+              <thead><tr><Th>{t("ov.thCustomer")}</Th><Th>{t("ov.thStatus")}</Th><Th className="text-right">{t("ov.thInvoice")}</Th></tr></thead>
               <tbody>
                 {recent.map((r) => (
                   <tr key={r.ev.id}>
                     <Td>{r.cust.name}</Td>
-                    <Td><Badge variant={r.ev.status === "sent" ? "success" : r.ev.status === "awaiting_approval" ? "warning" : "muted"}>{r.ev.status.replace("_", " ")}</Badge></Td>
+                    <Td><Badge variant={STATUS_VARIANT[r.ev.status] ?? "muted"}>{t(`status.${r.ev.status}` as DictKey)}</Badge></Td>
                     <Td className="text-right text-gray-500">{formatUsd(r.inv.amountDue)}</Td>
                   </tr>
                 ))}
-                {recent.length === 0 && <tr><Td colSpan={3} className="text-gray-400">No dunning events yet — run the cycle.</Td></tr>}
+                {recent.length === 0 && <tr><Td colSpan={3} className="text-gray-400">{t("ov.recentEmpty")}</Td></tr>}
               </tbody>
             </Table>
           </CardContent>
@@ -100,19 +108,20 @@ export default async function OverviewPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Developer controls</CardTitle>
-            <p className="text-xs text-gray-500">Mock mode: trigger the same webhook code path the live integration uses.</p>
+            <CardTitle>{t("ov.devTitle")}</CardTitle>
+            <p className="text-xs text-gray-500">{t("ov.devSub")}</p>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
-            <form action={simulateEventAction}><input type="hidden" name="kind" value="payment_failed" /><Button variant="outline" size="sm" type="submit">Simulate: payment failed</Button></form>
-            <form action={simulateEventAction}><input type="hidden" name="kind" value="invoice_paid" /><Button variant="outline" size="sm" type="submit">Simulate: invoice paid</Button></form>
-            <form action={simulateRecoveryAction}><Button variant="success" size="sm" type="submit">Simulate: recovery (attribution)</Button></form>
-            <p className="w-full pt-2 text-xs text-gray-400">{outboxCount} emails in local outbox → <Link className="text-indigo-600 hover:underline" href="/dashboard/outbox">open</Link></p>
+            <form action={simulateEventAction}><input type="hidden" name="kind" value="payment_failed" /><Button variant="outline" size="sm" type="submit">{t("ov.simFail")}</Button></form>
+            <form action={simulateEventAction}><input type="hidden" name="kind" value="invoice_paid" /><Button variant="outline" size="sm" type="submit">{t("ov.simPaid")}</Button></form>
+            <form action={simulateRecoveryAction}><Button variant="success" size="sm" type="submit">{t("ov.simRecovery")}</Button></form>
+            <p className="w-full pt-2 text-xs text-gray-400">
+              {t("ov.outboxCount", { count: outboxCount })}{" "}
+              <Link className="text-indigo-600 hover:underline" href="/dashboard/outbox">{t("ov.outboxOpen")}</Link>
+            </p>
           </CardContent>
         </Card>
       </div>
     </div>
   );
 }
-
-

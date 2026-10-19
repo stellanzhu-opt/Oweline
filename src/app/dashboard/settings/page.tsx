@@ -4,11 +4,14 @@ import { eq } from "drizzle-orm";
 import { saveOrgAction, simulateConnectAction, disconnectAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge, Input, Label } from "@/components/ui";
+import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   await getReadyDb();
+  const lang = await getLang();
+  const t = createT(lang);
   const [org] = await db.select().from(orgs).limit(1);
   const [conn] = org
     ? await db.select().from(stripeConnections).where(eq(stripeConnections.orgId, org.id)).limit(1)
@@ -19,27 +22,27 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-        <p className="text-sm text-gray-500">Brand identity, reply-to address, and your Stripe connection.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t("st.title")}</h1>
+        <p className="text-sm text-gray-500">{t("st.sub")}</p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Organization</CardTitle>
-          <CardDescription>Used in every dunning email and the public audit page.</CardDescription>
+          <CardTitle>{t("st.orgTitle")}</CardTitle>
+          <CardDescription>{t("st.orgDesc")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form action={saveOrgAction} className="grid max-w-xl gap-4 sm:grid-cols-2">
             <div>
-              <Label>Brand name</Label>
+              <Label>{t("st.brandName")}</Label>
               <Input name="brandName" defaultValue={org?.brandName ?? ""} className="mt-1" />
             </div>
             <div>
-              <Label>Reply-to email</Label>
+              <Label>{t("st.replyTo")}</Label>
               <Input name="replyToEmail" type="email" defaultValue={org?.replyToEmail ?? ""} className="mt-1" />
             </div>
             <div className="sm:col-span-2">
-              <Button type="submit">Save organization</Button>
+              <Button type="submit">{t("st.saveOrg")}</Button>
             </div>
           </form>
         </CardContent>
@@ -48,51 +51,47 @@ export default async function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            Stripe connection
+            {t("st.connTitle")}
             <Badge variant={conn?.status === "active" ? "success" : "muted"}>
-              {conn?.status ?? "disconnected"}
+              {t(`connStatus.${conn?.status ?? "disconnected"}` as DictKey)}
             </Badge>
           </CardTitle>
-          <CardDescription>
-            {mode === "mock"
-              ? "Mock mode: the connect button simulates a completed Connect OAuth flow so you can exercise the full pipeline."
-              : "Live mode: connect through the real Stripe Connect OAuth flow (read-only scope)."}
-          </CardDescription>
+          <CardDescription>{mode === "mock" ? t("st.connDescMock") : t("st.connDescLive")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid max-w-xl gap-3 text-sm text-gray-600">
             <div className="flex justify-between border-b border-gray-100 pb-2">
-              <span>Account</span>
+              <span>{t("st.account")}</span>
               <span className="font-mono text-xs">{conn?.stripeAccountId ?? "—"}</span>
             </div>
             <div className="flex justify-between border-b border-gray-100 pb-2">
-              <span>Scope</span>
+              <span>{t("st.scope")}</span>
               <span>{conn?.scope ?? "—"}</span>
             </div>
             <div className="flex justify-between border-b border-gray-100 pb-2">
-              <span>Last sync</span>
-              <span>{conn?.lastSyncAt ? new Date(conn.lastSyncAt).toLocaleString() : "never"}</span>
+              <span>{t("st.lastSync")}</span>
+              <span>{conn?.lastSyncAt ? new Date(conn.lastSyncAt).toLocaleString() : t("common.never")}</span>
             </div>
           </div>
 
           <div className="flex gap-2">
             {conn?.status === "active" ? (
               <form action={disconnectAction}>
-                <Button variant="outline" type="submit">Disconnect</Button>
+                <Button variant="outline" type="submit">{t("st.disconnect")}</Button>
               </form>
             ) : mode === "mock" ? (
               <form action={simulateConnectAction}>
-                <Button type="submit">Connect Stripe (simulated)</Button>
+                <Button type="submit">{t("st.connectSim")}</Button>
               </form>
             ) : (
               <a href="/api/stripe/oauth/start">
-                <Button type="button">Connect with Stripe</Button>
+                <Button type="button">{t("st.connectLive")}</Button>
               </a>
             )}
           </div>
 
           <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-xs text-gray-500">
-            <p className="font-medium text-gray-700">Webhook endpoint (register in live mode)</p>
+            <p className="font-medium text-gray-700">{t("st.webhookTitle")}</p>
             <code className="mt-1 block font-mono">{appUrl}/api/webhooks/stripe/connect</code>
           </div>
         </CardContent>

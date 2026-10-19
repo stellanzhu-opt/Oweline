@@ -4,6 +4,7 @@ import { eq, inArray, desc } from "drizzle-orm";
 import { formatUsd, daysBetween } from "@/lib/utils";
 import { approveEventAction, skipEventAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge, Button } from "@/components/ui";
+import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,8 @@ const TONE_BADGE: Record<string, "info" | "warning" | "danger"> = {
 
 export default async function ApprovalsPage() {
   await getReadyDb();
+  const lang = await getLang();
+  const t = createT(lang);
 
   const rows = await db
     .select({ ev: dunningEvents, rule: dunningRules, inv: invoices, cust: customers })
@@ -32,19 +35,18 @@ export default async function ApprovalsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Approvals</h1>
-        <p className="text-sm text-gray-500">
-          Review every dunning email before it goes out. {awaiting} awaiting approval · {queued} queued for auto-send.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight">{t("ap.title")}</h1>
+        <p className="text-sm text-gray-500">{t("ap.sub", { awaiting, queued })}</p>
       </div>
 
       <Card>
-        <CardHeader><CardTitle>Queue ({rows.length})</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{t("ap.queueTitle", { count: rows.length })}</CardTitle></CardHeader>
         <CardContent>
           <Table>
             <thead>
               <tr>
-                <Th>Customer</Th><Th>Invoice</Th><Th>Rule</Th><Th>Tone</Th><Th>Overdue</Th><Th>Status</Th><Th className="text-right">Action</Th>
+                <Th>{t("ap.thCustomer")}</Th><Th>{t("ap.thInvoice")}</Th><Th>{t("ap.thRule")}</Th>
+                <Th>{t("ap.thTone")}</Th><Th>{t("ap.thOverdue")}</Th><Th>{t("ap.thStatus")}</Th><Th className="text-right">{t("ap.thAction")}</Th>
               </tr>
             </thead>
             <tbody>
@@ -58,24 +60,24 @@ export default async function ApprovalsPage() {
                     </Td>
                     <Td className="text-gray-500">{formatUsd(inv.amountDue)}</Td>
                     <Td className="text-xs text-gray-500">
-                      {rule.category.replace("_", " ")} · Day {rule.offsetDays}
+                      {t("ap.ruleLabel", { category: t(`category.${rule.category}` as DictKey), offset: rule.offsetDays })}
                     </Td>
-                    <Td><Badge variant={TONE_BADGE[rule.tone] ?? "muted"}>{rule.tone}</Badge></Td>
-                    <Td>{over}d</Td>
+                    <Td><Badge variant={TONE_BADGE[rule.tone] ?? "muted"}>{t(`tone.${rule.tone}` as DictKey)}</Badge></Td>
+                    <Td>{t("ap.day", { days: over })}</Td>
                     <Td>
                       <Badge variant={ev.status === "awaiting_approval" ? "warning" : "info"}>
-                        {ev.status.replace("_", " ")}
+                        {t(`status.${ev.status}` as DictKey)}
                       </Badge>
                     </Td>
                     <Td>
                       <div className="flex justify-end gap-2">
                         <form action={approveEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
-                          <Button variant="success" size="sm" type="submit">Approve &amp; send</Button>
+                          <Button variant="success" size="sm" type="submit">{t("ap.approve")}</Button>
                         </form>
                         <form action={skipEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
-                          <Button variant="ghost" size="sm" type="submit">Skip</Button>
+                          <Button variant="ghost" size="sm" type="submit">{t("ap.skip")}</Button>
                         </form>
                       </div>
                     </Td>
@@ -83,11 +85,7 @@ export default async function ApprovalsPage() {
                 );
               })}
               {rows.length === 0 && (
-                <tr>
-                  <Td colSpan={7} className="text-gray-400">
-                    Queue is empty. Run the dunning cycle from Overview, or simulate a payment failure to generate events.
-                  </Td>
-                </tr>
+                <tr><Td colSpan={7} className="text-gray-400">{t("ap.empty")}</Td></tr>
               )}
             </tbody>
           </Table>

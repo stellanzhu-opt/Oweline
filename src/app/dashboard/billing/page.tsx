@@ -5,18 +5,30 @@ import { eq } from "drizzle-orm";
 import { subscribeAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge } from "@/components/ui";
+import { getLang, createT } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
 const PLANS = [
-  { id: "starter", name: "Starter", price: "$29/mo", blurb: "Up to $10k recovered volume / month.", features: ["Stripe Connect sync", "Smart dunning engine", "Recovery attribution"] },
-  { id: "growth", name: "Growth", price: "$79/mo", blurb: "For teams actively chasing receivables.", features: ["Everything in Starter", "Custom rule workflows", "Approval queues", "CSV export"] },
-  { id: "scale", name: "Scale", price: "$199/mo", blurb: "High volume with dedicated support.", features: ["Everything in Growth", "Priority support", "Audit report branding", "Multi-org (soon)"] },
+  {
+    id: "starter", name: "Starter", price: "$29/mo", blurbKey: "bl.starterBlurb" as const,
+    features: ["bl.f1a", "bl.f1b", "bl.f1c"] as const,
+  },
+  {
+    id: "growth", name: "Growth", price: "$79/mo", blurbKey: "bl.growthBlurb" as const,
+    features: ["bl.f2a", "bl.f2b", "bl.f2c", "bl.f2d"] as const,
+  },
+  {
+    id: "scale", name: "Scale", price: "$199/mo", blurbKey: "bl.scaleBlurb" as const,
+    features: ["bl.f3a", "bl.f3b", "bl.f3c", "bl.f3d"] as const,
+  },
 ];
 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<{ success?: string; canceled?: string; error?: string }> }) {
   await getReadyDb();
   const sp = await searchParams;
+  const lang = await getLang();
+  const t = createT(lang);
   const session = await auth();
   const userId = session!.user!.id!;
   const [current] = await db.select().from(plansBilling).where(eq(plansBilling.userId, userId)).limit(1);
@@ -25,31 +37,31 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Billing</h1>
-        <p className="text-sm text-gray-500">ChargeRecover subscription — success-based pricing means you keep the upside.</p>
+        <h1 className="text-2xl font-bold tracking-tight">{t("bl.title")}</h1>
+        <p className="text-sm text-gray-500">{t("bl.sub")}</p>
       </div>
 
       {sp.success === "1" && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-          Subscription activated — welcome aboard.
+          {t("bl.success")}
         </div>
       )}
       {sp.canceled === "1" && (
-        <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">Checkout canceled.</div>
+        <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">{t("bl.canceled")}</div>
       )}
       {sp.error === "missing_price_env" && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
-          Live mode requires STRIPE_PRICE_* environment variables for each plan.
+          {t("bl.errorPrice")}
         </div>
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle>Current plan</CardTitle>
+          <CardTitle>{t("bl.currentTitle")}</CardTitle>
           <CardDescription>
             {current?.plan && current.plan !== "free"
-              ? `You are on ${current.plan} · renews ${current.currentPeriodEnd ? new Date(current.currentPeriodEnd).toLocaleDateString() : "—"}`
-              : "No paid plan yet. Pick one below to activate."}
+              ? t("bl.currentOn", { plan: current.plan, date: current.currentPeriodEnd ? new Date(current.currentPeriodEnd).toLocaleDateString() : "—" })
+              : t("bl.currentNone")}
           </CardDescription>
         </CardHeader>
       </Card>
@@ -62,21 +74,21 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle>{p.name}</CardTitle>
-                  {isCurrent && <Badge>current</Badge>}
+                  {isCurrent && <Badge>{t("bl.current")}</Badge>}
                 </div>
                 <p className="text-2xl font-bold">{p.price}</p>
-                <CardDescription>{p.blurb}</CardDescription>
+                <CardDescription>{t(p.blurbKey)}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <ul className="space-y-1.5 text-sm text-gray-600">
                   {p.features.map((f) => (
-                    <li key={f} className="flex gap-2"><span className="text-indigo-500">✓</span>{f}</li>
+                    <li key={f} className="flex gap-2"><span className="text-indigo-500">✓</span>{t(f)}</li>
                   ))}
                 </ul>
                 <form action={subscribeAction}>
                   <input type="hidden" name="plan" value={p.id} />
                   <Button type="submit" className="w-full" variant={isCurrent ? "outline" : "default"} disabled={isCurrent}>
-                    {isCurrent ? "Active" : mode === "live" ? "Subscribe via Stripe" : "Simulate subscribe"}
+                    {isCurrent ? t("bl.active") : mode === "live" ? t("bl.subscribeLive") : t("bl.subscribeMock")}
                   </Button>
                 </form>
               </CardContent>

@@ -1,31 +1,34 @@
 import Link from "next/link";
 import { Button, Card, Badge } from "@/components/ui";
+import { LanguageToggle } from "@/components/language-toggle";
+import { getLang, createT } from "@/i18n";
 
-const FEATURES = [
-  ["Failure triage", "Every failed payment and overdue invoice is classified (soft decline / expired card / hard decline / invoice unpaid) so follow-up actually fits the situation."],
-  ["Configurable escalation", "Set timing, tone and recipients per category. B2B-safe: human approval before anything sensitive goes out."],
-  ["Cash-flow view", "Outstanding totals, aging buckets (0–30 / 31–60 / 61+), and recovered money split between Stripe automation and your follow-up."],
-];
-
-export default function Home() {
+export default async function Home() {
+  const lang = await getLang();
+  const t = createT(lang);
+  const FEATURES: [string, string][] = [
+    [t("landing.f1t"), t("landing.f1d")],
+    [t("landing.f2t"), t("landing.f2d")],
+    [t("landing.f3t"), t("landing.f3d")],
+  ];
   return (
     <main className="mx-auto max-w-5xl px-6 py-16">
       <div className="flex items-center justify-between">
-        <span className="text-lg font-bold tracking-tight">ChargeRecover</span>
-        <Link href="/login"><Button variant="outline" size="sm">Sign in</Button></Link>
+        <span className="text-lg font-bold tracking-tight">{t("brand.name")}</span>
+        <div className="flex items-center gap-3">
+          <LanguageToggle current={lang} />
+          <Link href="/login"><Button variant="outline" size="sm">{t("common.signIn")}</Button></Link>
+        </div>
       </div>
       <section className="mt-20 text-center">
-        <Badge variant="info">Built for Stripe-powered B2B businesses</Badge>
+        <Badge variant="info">{t("landing.badge")}</Badge>
         <h1 className="mx-auto mt-4 max-w-2xl text-4xl font-bold tracking-tight text-gray-900 sm:text-5xl">
-          Get overdue invoices and failed payments <span className="text-indigo-600">paid faster</span>.
+          {t("landing.h1a")}<span className="text-indigo-600">{t("landing.h1b")}</span>
         </h1>
-        <p className="mx-auto mt-4 max-w-xl text-lg text-gray-600">
-          Not another dunning robot. ChargeRecover tells you what to chase this week, drafts the reminder,
-          and keeps every send under your control.
-        </p>
+        <p className="mx-auto mt-4 max-w-xl text-lg text-gray-600">{t("landing.sub")}</p>
         <div className="mt-8 flex justify-center gap-3">
-          <Link href="/audit"><Button size="lg">Run a free health check</Button></Link>
-          <Link href="/login"><Button size="lg" variant="outline">Open dashboard</Button></Link>
+          <Link href="/audit"><Button size="lg">{t("landing.ctaAudit")}</Button></Link>
+          <Link href="/login"><Button size="lg" variant="outline">{t("landing.ctaDash")}</Button></Link>
         </div>
       </section>
       <section className="mt-16 grid gap-4 sm:grid-cols-3">
@@ -37,7 +40,7 @@ export default function Home() {
         ))}
       </section>
       <footer className="mt-20 border-t border-gray-200 pt-6 text-center text-xs text-gray-400">
-        ChargeRecover — local review build · Stripe mode: demo data
+        {t("landing.footer")}
       </footer>
     </main>
   );

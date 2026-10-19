@@ -4,21 +4,18 @@ import { invoices, customers } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { formatUsd, daysBetween } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge } from "@/components/ui";
+import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
-const FILTERS = [
-  { value: "", label: "All" },
-  { value: "open", label: "Open" },
-  { value: "paid", label: "Paid" },
-  { value: "void", label: "Void" },
-  { value: "uncollectible", label: "Uncollectible" },
-];
+const STATUSES = ["open", "paid", "void", "uncollectible"] as const;
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   await getReadyDb();
   const sp = await searchParams;
-  const status = sp.status && ["open", "paid", "void", "uncollectible"].includes(sp.status) ? sp.status : undefined;
+  const status = sp.status && (STATUSES as readonly string[]).includes(sp.status) ? sp.status : undefined;
+  const lang = await getLang();
+  const t = createT(lang);
 
   const rows = await db
     .select({ inv: invoices, cust: customers })
@@ -32,19 +29,19 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Invoices</h1>
-          <p className="text-sm text-gray-500">Every invoice pulled from the connected Stripe account.</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t("inv.title")}</h1>
+          <p className="text-sm text-gray-500">{t("inv.sub")}</p>
         </div>
         <a
           href={`/api/invoices/export${status ? `?status=${status}` : ""}`}
           className="inline-flex h-8 items-center rounded-md border border-gray-300 bg-white px-3 text-xs font-medium text-gray-800 hover:bg-gray-50"
         >
-          Export CSV
+          {t("inv.export")}
         </a>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {FILTERS.map((f) => (
+        {[{ value: "", key: "inv.filterAll" as DictKey }, ...STATUSES.map((s) => ({ value: s, key: `invoiceStatus.${s}` as DictKey }))].map((f) => (
           <Link
             key={f.value || "all"}
             href={f.value ? `/dashboard/invoices?status=${f.value}` : "/dashboard/invoices"}
@@ -54,18 +51,23 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
             }`}
           >
-            {f.label}
+            {t(f.key)}
           </Link>
         ))}
       </div>
 
       <Card>
-        <CardHeader><CardTitle>{rows.length} invoices {status ? `· ${status}` : ""}</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>
+            {t("inv.count", { count: rows.length })}{status ? ` · ${t(`invoiceStatus.${status}` as DictKey)}` : ""}
+          </CardTitle>
+        </CardHeader>
         <CardContent>
           <Table>
             <thead>
               <tr>
-                <Th>Customer</Th><Th>Amount</Th><Th>Due date</Th><Th>Days overdue</Th><Th>Status</Th><Th>Stripe</Th>
+                <Th>{t("inv.thCustomer")}</Th><Th>{t("inv.thAmount")}</Th><Th>{t("inv.thDue")}</Th>
+                <Th>{t("inv.thOverdue")}</Th><Th>{t("inv.thStatus")}</Th><Th>{t("inv.thStripe")}</Th>
               </tr>
             </thead>
             <tbody>
@@ -83,7 +85,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                     <Td>
                       {isOverdue ? (
                         <Badge variant={over > 60 ? "danger" : over > 30 ? "warning" : "default"}>
-                          {over}d overdue
+                          {t("inv.overdue", { days: over })}
                         </Badge>
                       ) : (
                         <span className="text-gray-400">—</span>
@@ -91,7 +93,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                     </Td>
                     <Td>
                       <Badge variant={inv.status === "paid" ? "success" : inv.status === "open" ? "info" : "muted"}>
-                        {inv.status}
+                        {t(`invoiceStatus.${inv.status}` as DictKey)}
                       </Badge>
                     </Td>
                     <Td className="text-xs text-gray-400">
@@ -107,7 +109,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 );
               })}
               {rows.length === 0 && (
-                <tr><Td colSpan={6} className="text-gray-400">No invoices match this filter.</Td></tr>
+                <tr><Td colSpan={6} className="text-gray-400">{t("inv.empty")}</Td></tr>
               )}
             </tbody>
           </Table>
@@ -116,4 +118,3 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     </div>
   );
 }
-
