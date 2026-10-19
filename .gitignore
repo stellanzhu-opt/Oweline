@@ -43,3 +43,9 @@ next-env.d.ts
 # local PGlite data
 /.pgdata/
 
+
+# local dev server runtime files
+/.dev-server.log
+/.dev-server.err.log
+/.dev-server.pid
+
