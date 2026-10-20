@@ -1,9 +1,20 @@
-import { and, eq, desc, sql, inArray } from "drizzle-orm";
+import { and, eq, desc, sql, inArray, gte } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  invoices, paymentFailures, dunningEvents, stripeEvents, customers,
+  invoices, paymentFailures, dunningEvents, stripeEvents, customers, plansBilling,
 } from "@/db/schema";
 import { classifyDecline } from "./classify";
+
+/** Days between our dunning send and payment for the recovery to count as ours. */
+export const ATTRIBUTION_WINDOW_DAYS = 14;
+
+function planFromPriceId(priceId?: string): string | null {
+  if (!priceId) return null;
+  if (priceId && priceId === process.env.STRIPE_PRICE_STARTER) return "starter";
+  if (priceId === process.env.STRIPE_PRICE_GROWTH) return "growth";
+  if (priceId === process.env.STRIPE_PRICE_SCALE) return "scale";
+  return null;
+}
 
 export interface StripeEventInput {
   id: string;
@@ -43,13 +54,20 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
         .update(invoices)
         .set({ status: "paid", paidAt: new Date(), amountPaid: typeof obj.amount_paid === "number" ? obj.amount_paid : inv.amountDue })
         .where(eq(invoices.id, inv.id));
-      // Attribute recovery: our_flow if we already sent a dunning email, else stripe_auto
-      const sentEvents = await db
+      // Attribute recovery: our_flow only if a dunning email was sent within the
+      // attribution window before payment; otherwise stripe_auto. Prevents claiming
+      // invoices the customer would have paid anyway.
+      const attrCutoff = new Date(Date.now() - ATTRIBUTION_WINDOW_DAYS * 86_400_000);
+      const [sentEvent] = await db
         .select({ id: dunningEvents.id })
         .from(dunningEvents)
-        .where(and(eq(dunningEvents.invoiceId, inv.id), eq(dunningEvents.status, "sent")))
+        .where(and(
+          eq(dunningEvents.invoiceId, inv.id),
+          eq(dunningEvents.status, "sent"),
+          gte(dunningEvents.sentAt, attrCutoff),
+        ))
         .limit(1);
-      const resolution = sentEvents.length > 0 ? "our_flow" : "stripe_auto";
+      const resolution = sentEvent ? "our_flow" : "stripe_auto";
       await db
         .update(paymentFailures)
         .set({ resolvedAt: new Date(), resolution })
@@ -94,6 +112,46 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
       await db.update(invoices).set({ disputeOpen: true }).where(eq(invoices.stripeInvoiceId, invId));
       return { ok: true, handled: "charge.dispute.created" };
     }
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted": {
+      const sub = obj as {
+        id?: string; status?: string; current_period_end?: number;
+        metadata?: Record<string, unknown>;
+        items?: { data?: { price?: { id?: string } }[] };
+      };
+      if (!sub.id) return { ok: false, detail: "missing subscription id" };
+      // Locate the billing row: metadata.userId (set at Checkout) first, then sub id.
+      let row: typeof plansBilling.$inferSelect | undefined;
+      const metaUserId = typeof sub.metadata?.userId === "string" ? sub.metadata.userId : null;
+      if (metaUserId) {
+        [row] = await db.select().from(plansBilling).where(eq(plansBilling.userId, metaUserId)).limit(1);
+      }
+      if (!row) {
+        [row] = await db.select().from(plansBilling).where(eq(plansBilling.stripeSubscriptionId, sub.id)).limit(1);
+      }
+      if (!row && !metaUserId) return { ok: true, handled: event.type, detail: "no matching billing row" };
+
+      const statusMap: Record<string, "active" | "canceled" | "past_due"> = {
+        trialing: "active", active: "active", past_due: "past_due", unpaid: "past_due", canceled: "canceled",
+      };
+      const nextStatus = sub.status ? statusMap[sub.status] : undefined;
+      const periodEnd = typeof sub.current_period_end === "number" ? new Date(sub.current_period_end * 1000) : undefined;
+      const values: Partial<typeof plansBilling.$inferInsert> = { stripeSubscriptionId: sub.id };
+      if (nextStatus) values.status = nextStatus;
+      if (periodEnd) values.currentPeriodEnd = periodEnd;
+      if (event.type !== "customer.subscription.deleted") {
+        const priceId = sub.items?.data?.[0]?.price?.id;
+        const plan = planFromPriceId(priceId);
+        if (plan) values.plan = plan;
+      }
+      if (row) {
+        await db.update(plansBilling).set(values).where(eq(plansBilling.id, row.id));
+      } else if (metaUserId) {
+        await db.insert(plansBilling).values({ userId: metaUserId, plan: values.plan ?? "growth", status: values.status ?? "active", ...values });
+      }
+      return { ok: true, handled: event.type };
+    }
     default:
       return { ok: true, handled: event.type, detail: "ignored" };
   }
@@ -102,3 +160,7 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
 export async function recentEventLog(limit = 8) {
   return db.select().from(stripeEvents).orderBy(desc(stripeEvents.receivedAt)).limit(limit);
 }
+
+
+
+

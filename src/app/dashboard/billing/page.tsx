@@ -12,15 +12,15 @@ export const dynamic = "force-dynamic";
 const PLANS = [
   {
     id: "starter", name: "Starter", price: "$29/mo", blurbKey: "bl.starterBlurb" as const,
-    features: ["bl.f1a", "bl.f1b", "bl.f1c"] as const,
+    features: ["bl.f1a", "bl.f1b", "bl.f1c", "bl.f2c", "bl.f2d"] as const,
   },
   {
     id: "growth", name: "Growth", price: "$79/mo", blurbKey: "bl.growthBlurb" as const, recommended: true,
-    features: ["bl.f2a", "bl.f2b", "bl.f2c", "bl.f2d"] as const,
+    features: ["bl.f2a", "bl.f2b"] as const,
   },
   {
     id: "scale", name: "Scale", price: "$199/mo", blurbKey: "bl.scaleBlurb" as const,
-    features: ["bl.f3a", "bl.f3b", "bl.f3c", "bl.f3d"] as const,
+    features: ["bl.f3a", "bl.f3b", "bl.f3c"] as const,
   },
 ];
 
@@ -102,6 +102,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     </div>
   );
 }
+
 
 
 

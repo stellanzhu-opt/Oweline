@@ -74,7 +74,12 @@ async function sendEvent(eventId: string): Promise<"sent" | "paused" | "skipped"
   const [{ count } = { count: 0 }] = await db
     .select({ count: sql<number>`cast(count(*) as int)` })
     .from(dunningEvents)
-    .where(and(eq(dunningEvents.status, "sent"), gte(dunningEvents.sentAt, cutoff)));
+    .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
+    .where(and(
+      eq(dunningEvents.status, "sent"),
+      gte(dunningEvents.sentAt, cutoff),
+      eq(invoices.customerId, row.invoice.customerId),
+    ));
 
   const verdict = evaluatePause({
     invoiceStatus: row.invoice.status,
@@ -188,4 +193,5 @@ export async function skipEvent(eventId: string) {
     .set({ status: "skipped" })
     .where(inArray(dunningEvents.id, [eventId]));
 }
+
 

@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
     const stripeSession = await getStripe().checkout.sessions.create({
       mode: "subscription",
       line_items: [{ price: priceId, quantity: 1 }],
+      subscription_data: { metadata: { userId: session.user!.id! } },
       success_url: process.env.NEXT_PUBLIC_APP_URL + "/dashboard/billing?success=1",
       cancel_url: process.env.NEXT_PUBLIC_APP_URL + "/dashboard/billing?canceled=1",
       client_reference_id: session.user!.id!,
@@ -27,3 +28,4 @@ export async function POST(req: NextRequest) {
   }
   return NextResponse.json({ url: null, mock: true });
 }
+

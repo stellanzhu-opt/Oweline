@@ -199,7 +199,7 @@ export const en = {
 
   // ── billing ──
   "bl.title": "Billing",
-  "bl.sub": "ChargeRecover subscription — success-based pricing means you keep the upside.",
+  "bl.sub": "ChargeRecover subscription — flat monthly pricing, every dollar recovered is yours.",
   "bl.success": "Subscription activated — welcome aboard.",
   "bl.canceled": "Checkout canceled.",
   "bl.errorPrice": "Live mode requires STRIPE_PRICE_* environment variables for each plan.",
@@ -458,7 +458,7 @@ export const zh: Record<DictKey, string> = {
 
   // ── billing ──
   "bl.title": "订阅",
-  "bl.sub": "ChargeRecover 订阅 —— 按效果定价，收益全部归你。",
+  "bl.sub": "ChargeRecover 订阅 —— 固定月费，挽回的每一美元都归你。",
   "bl.success": "订阅已激活 —— 欢迎加入。",
   "bl.canceled": "结账已取消。",
   "bl.errorPrice": "Live 模式需要为每个套餐配置 STRIPE_PRICE_* 环境变量。",
@@ -520,4 +520,5 @@ export const zh: Record<DictKey, string> = {
 };
 
 export const dict = { en, zh } as const;
+
 
