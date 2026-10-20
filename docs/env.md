@@ -49,3 +49,10 @@ CRON_SECRET=
 - `POST /api/cron/dunning`：每小时，催收周期。
 - `POST /api/cron/reconcile`：每日，全量对账。
 - Header：`Authorization: Bearer <CRON_SECRET>`（未设置 CRON_SECRET 时本地不校验，生产必须设置）。
+
+## V1.2 新增说明（试用状态机与门禁）
+
+- **注册即试用**：`/signup` 创建 user + org + `plans_billing{plan:"trial", trial_ends_at:+14d}`；试用到期后**懒降级**为 `read_only`（无需 cron），引擎按租户跳过，Dashboard 显示升级横幅。
+- **演示账号豁免**：`demo@charget.app` 固定 `plan:"free"`（Growth 级全功能），仅存在于 mock 审查模式；live 模式无演示账号。
+- **门禁接线**：`lib/plans/gating.ts` 为单一真值源，Billing 页直接渲染该配置；`tierAllows/canAddRule/resolvePlanRow` 已接进引擎、审批、规则动作。
+- **历史回填**：Settings 页「Import last 90 days」→ `/dashboard/backfill` 按账龄桶批量确认；导入发票 `backfill_status="imported"` 在确认前不进催收。
