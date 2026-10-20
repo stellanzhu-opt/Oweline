@@ -32,6 +32,12 @@ async function runIncrementalMigrations(db: DB) {
     const stmts = fs.readFileSync(path.join(process.cwd(), "drizzle", "0001_phase_c.sql"), "utf8");
     await (db.$client as { exec: (s: string) => Promise<unknown> }).exec(stmts);
   }
+  const co = await db.execute(sql`select to_regclass('public.call_outcomes') as t`);
+  const coExists = (co.rows?.[0] as { t: string | null } | undefined)?.t;
+  if (!coExists) {
+    const stmts2 = fs.readFileSync(path.join(process.cwd(), "drizzle", "0002_v1_2.sql"), "utf8");
+    await (db.$client as { exec: (s: string) => Promise<unknown> }).exec(stmts2);
+  }
 }
 
 async function ensureSchema(db: DB) {

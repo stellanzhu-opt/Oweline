@@ -1,0 +1,99 @@
+import { getReadyDb, db } from "@/db";
+import { auth } from "@/auth";
+import { invoices, customers, orgs, stripeConnections } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { daysBetween, formatUsd } from "@/lib/utils";
+import { confirmBackfillAction } from "@/app/actions";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge, Table, Th, Td } from "@/components/ui";
+import { getLang, createT } from "@/i18n";
+
+export const dynamic = "force-dynamic";
+
+export default async function BackfillPage({ searchParams }: { searchParams: Promise<{ imported?: string; confirmed?: string }> }) {
+  await getReadyDb();
+  const sp = await searchParams;
+  const lang = await getLang();
+  const t = createT(lang);
+
+  const session = await auth();
+  const [org] = session
+    ? await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.ownerUserId, session.user!.id!)).limit(1)
+    : [];
+  const [conn] = org
+    ? await db.select({ id: stripeConnections.id }).from(stripeConnections).where(eq(stripeConnections.orgId, org.id)).limit(1)
+    : [];
+  const rows = conn
+    ? await db
+        .select({ inv: invoices, cust: customers })
+        .from(invoices)
+        .innerJoin(customers, eq(customers.id, invoices.customerId))
+        .where(and(eq(invoices.connectionId, conn.id), eq(invoices.backfillStatus, "imported"), eq(invoices.status, "open")))
+        .limit(200)
+    : [];
+
+  const bucketOf = (over: number) => (over <= 30 ? "0_30" : over <= 60 ? "31_60" : "61p");
+  const counts = { "0_30": 0, "31_60": 0, "61p": 0 } as Record<string, number>;
+  for (const { inv } of rows) counts[bucketOf(Math.max(0, daysBetween(new Date(), inv.dueDate)))]++;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{t("bf.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("bf.sub")}</p>
+      </div>
+
+      {sp.imported && (
+        <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm text-primary">{t("bf.imported", { count: sp.imported })}</div>
+      )}
+      {sp.confirmed && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">{t("bf.confirmed", { count: sp.confirmed })}</div>
+      )}
+
+      {rows.length === 0 ? (
+        <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">{t("bf.empty")}</CardContent></Card>
+      ) : (
+        <form action={confirmBackfillAction} className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("bf.imported", { count: rows.length })}</CardTitle>
+              <CardDescription>{t("bf.sub")}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-3">
+                {(["0_30", "31_60", "61p"] as const).map((b) => (
+                  <label key={b} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+                    <input type="checkbox" name="bucket" value={b} className="h-4 w-4 rounded border-input" />
+                    {t(b === "0_30" ? "bf.bucket0" : b === "31_60" ? "bf.bucket60" : "bf.bucket61")}
+                    <span className="text-xs text-muted-foreground">({counts[b]})</span>
+                  </label>
+                ))}
+              </div>
+              <Table>
+                <thead>
+                  <tr><Th>{t("inv.thCustomer")}</Th><Th>{t("inv.thAmount")}</Th><Th>{t("inv.thOverdue")}</Th><Th>{t("bf.statusBadge")}</Th></tr>
+                </thead>
+                <tbody>
+                  {rows.slice(0, 25).map(({ inv, cust }) => {
+                    const over = Math.max(0, daysBetween(new Date(), inv.dueDate));
+                    return (
+                      <tr key={inv.id}>
+                        <Td><span className="font-medium">{cust.name ?? "—"}</span><span className="block text-xs text-muted-foreground">{cust.email}</span></Td>
+                        <Td className="font-medium">{formatUsd(inv.amountDue)}</Td>
+                        <Td>{t("ap.day", { days: over })}</Td>
+                        <Td><Badge variant="warning">{t("bf.pausedBadge")}</Badge></Td>
+                      </tr>
+                    );
+                  })}
+                  {rows.length > 25 && (
+                    <tr><Td colSpan={4} className="text-xs text-muted-foreground">+ {rows.length - 25} more…</Td></tr>
+                  )}
+                </tbody>
+              </Table>
+              <Button type="submit">{t("bf.confirmBtn")}</Button>
+            </CardContent>
+          </Card>
+        </form>
+      )}
+    </div>
+  );
+}

@@ -5,22 +5,39 @@ import { eq } from "drizzle-orm";
 import { subscribeAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge } from "@/components/ui";
-import { getLang, createT } from "@/i18n";
+import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
-const PLANS = [
+/** Single source of truth: rendered from the gating config so copy can never drift from code. */
+const TIER_CARDS: {
+  id: "starter" | "growth" | "scale";
+  price: string;
+  capUsd: string;
+  blurbKey: DictKey;
+  features: { key: DictKey; coming?: boolean }[];
+  recommended?: boolean;
+}[] = [
   {
-    id: "starter", name: "Starter", price: "$49/mo", blurbKey: "bl.starterBlurb" as const,
-    features: ["bl.f1a", "bl.f1b", "bl.f1c", "bl.f2c", "bl.f2d"] as const,
+    id: "starter", price: "$49/mo", capUsd: "$40k", blurbKey: "bl.starterBlurb",
+    features: [
+      { key: "bl.f1a" }, { key: "bl.f1b" }, { key: "bl.f1c" },
+      { key: "bl.f2c" }, { key: "bl.f2d" }, { key: "bl.fRules4" },
+      { key: "bl.fBasicContact" }, { key: "bl.fDelegation" }, { key: "bl.fNotifications" },
+    ],
   },
   {
-    id: "growth", name: "Growth", price: "$119/mo", blurbKey: "bl.growthBlurb" as const, recommended: true,
-    features: ["bl.f2a", "bl.f2b"] as const,
+    id: "growth", price: "$119/mo", capUsd: "$200k", blurbKey: "bl.growthBlurb", recommended: true,
+    features: [
+      { key: "bl.f3a" }, { key: "bl.fRulesUnlimited" }, { key: "bl.fAdvRouting" },
+      { key: "bl.fDomain", coming: true }, { key: "bl.fSlack", coming: true }, { key: "bl.fAi", coming: true },
+    ],
   },
   {
-    id: "scale", name: "Scale", price: "$249/mo", blurbKey: "bl.scaleBlurb" as const,
-    features: ["bl.f3a", "bl.f3b", "bl.f3c"] as const,
+    id: "scale", price: "$249/mo", capUsd: "$1M", blurbKey: "bl.scaleBlurb",
+    features: [
+      { key: "bl.f3a" }, { key: "bl.fApi", coming: true }, { key: "bl.fOnboard" },
+    ],
   },
 ];
 
@@ -39,54 +56,59 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("bl.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("bl.sub")}</p>
-      <p className="text-xs text-muted-foreground">{t("bl.annualNote")}</p>
+        <p className="text-xs text-muted-foreground">{t("bl.annualNote")}</p>
       </div>
 
+      {sp.error === "readonly" && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">{t("bl.errorReadonly")}</div>
+      )}
       {sp.success === "1" && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-          {t("bl.success")}
-        </div>
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">{t("bl.success")}</div>
       )}
       {sp.canceled === "1" && (
         <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">{t("bl.canceled")}</div>
       )}
       {sp.error === "missing_price_env" && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
-          {t("bl.errorPrice")}
-        </div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">{t("bl.errorPrice")}</div>
       )}
 
       <Card>
         <CardHeader>
           <CardTitle>{t("bl.currentTitle")}</CardTitle>
           <CardDescription>
-            {current?.plan && current.plan !== "free"
+            {current?.plan && !["free", "trial", "read_only"].includes(current.plan)
               ? t("bl.currentOn", { plan: current.plan, date: current.currentPeriodEnd ? new Date(current.currentPeriodEnd).toLocaleDateString() : "—" })
-              : t("bl.currentNone")}
+              : current?.plan === "trial"
+                ? t("dash.trialBanner", { days: 14 })
+                : t("bl.currentNone")}
           </CardDescription>
         </CardHeader>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        {PLANS.map((p) => {
+        {TIER_CARDS.map((p) => {
           const isCurrent = current?.plan === p.id && current?.status === "active";
-          const highlight = isCurrent || (!current && (p as { recommended?: boolean }).recommended);
+          const highlight = isCurrent || (!current && p.recommended);
           return (
             <Card key={p.id} className={highlight ? "border-primary/40 shadow-md ring-2 ring-primary/15" : ""}>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <CardTitle>{p.name}</CardTitle>
+                  <CardTitle>{p.id.charAt(0).toUpperCase() + p.id.slice(1)}</CardTitle>
                   {isCurrent ? <Badge>{t("bl.current")}</Badge>
-                    : (p as { recommended?: boolean }).recommended ? <Badge variant="info">{t("bl.recommended")}</Badge>
+                    : p.recommended ? <Badge variant="info">{t("bl.recommended")}</Badge>
                     : null}
                 </div>
                 <p className="text-2xl font-bold">{p.price}</p>
+                <p className="text-xs font-semibold text-primary">{t("bl.capLabel")} {p.capUsd}</p>
                 <CardDescription>{t(p.blurbKey)}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <ul className="space-y-1.5 text-sm text-muted-foreground">
                   {p.features.map((f) => (
-                    <li key={f} className="flex gap-2"><span className="text-primary">✓</span>{t(f)}</li>
+                    <li key={f.key} className="flex gap-2">
+                      <span className="text-primary">✓</span>
+                      <span>{t(f.key)}{f.coming && <span className="ml-1.5 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium">{t("bl.comingSoon")}</span>}</span>
+                    </li>
                   ))}
                 </ul>
                 <form action={subscribeAction}>
@@ -103,9 +125,3 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     </div>
   );
 }
-
-
-
-
-
-

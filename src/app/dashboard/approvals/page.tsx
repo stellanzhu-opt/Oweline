@@ -2,8 +2,8 @@ import { getReadyDb, db } from "@/db";
 import { dunningEvents, dunningRules, invoices, customers } from "@/db/schema";
 import { eq, inArray, desc } from "drizzle-orm";
 import { formatUsd, daysBetween } from "@/lib/utils";
-import { approveEventAction, skipEventAction, holdEventAction } from "@/app/actions";
-import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge, Button } from "@/components/ui";
+import { approveEventAction, skipEventAction, holdEventAction, batchApproveAction } from "@/app/actions";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, Table, Th, Td, Badge, Button } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +31,12 @@ export default async function ApprovalsPage() {
 
   const awaiting = rows.filter((r) => r.ev.status === "awaiting_approval").length;
   const queued = rows.filter((r) => r.ev.status === "pending").length;
+  // Anti-pileup: batch-approve counts per tone (pause checks still run per invoice)
+  const toneCounts: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.ev.status !== "awaiting_approval") continue;
+    toneCounts[r.rule.tone] = (toneCounts[r.rule.tone] ?? 0) + 1;
+  }
 
   return (
     <div className="space-y-6">
@@ -40,7 +46,20 @@ export default async function ApprovalsPage() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle>{t("ap.queueTitle", { count: rows.length })}</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>{t("ap.queueTitle", { count: rows.length })}</CardTitle>
+          <CardDescription>{t("ap.batchHint")}</CardDescription>
+          {awaiting > 0 && (
+            <div className="flex flex-wrap gap-2 pt-2">
+              {Object.entries(toneCounts).filter(([, n]) => n > 0).map(([tone, n]) => (
+                <form key={tone} action={batchApproveAction}>
+                  <input type="hidden" name="tone" value={tone} />
+                  <Button type="submit" variant="outline" size="sm">{t("ap.batchAll", { tone: t(`tone.${tone}` as DictKey), count: n })}</Button>
+                </form>
+              ))}
+            </div>
+          )}
+        </CardHeader>
         <CardContent>
           <Table>
             <thead>

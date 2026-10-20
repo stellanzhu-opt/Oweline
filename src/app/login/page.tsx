@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Zap } from "lucide-react";
 import { signInDemoAction } from "@/app/actions";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@/components/ui";
@@ -30,6 +31,9 @@ export default async function LoginPage() {
             </div>
             <Button type="submit" className="w-full">{t("login.submit")}</Button>
             <p className="text-center text-xs text-muted-foreground">{t("login.note")}</p>
+            <p className="text-center text-xs text-muted-foreground">
+              <Link href="/signup" className="font-medium text-primary hover:underline">Start a 14-day free trial →</Link>
+            </p>
           </form>
         </CardContent>
       </Card>

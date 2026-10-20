@@ -19,10 +19,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: "Password", type: "password" },
       },
       async authorize(creds) {
-        if (creds?.email !== DEMO_EMAIL || creds?.password !== DEMO_PASSWORD) return null;
-        // Ensure the demo user row exists
-        const [user] = await db.select().from(users).where(eq(users.email, DEMO_EMAIL)).limit(1);
-        return { id: user?.id ?? "00000000-0000-4000-8000-000000000001", name: user?.name ?? "Demo Founder", email: DEMO_EMAIL };
+        const email = String(creds?.email ?? "");
+        const password = String(creds?.password ?? "");
+        if (!email || !password) return null;
+        if (email === DEMO_EMAIL && password === DEMO_PASSWORD) {
+          // Demo account (mock-mode review build)
+          const [user] = await db.select().from(users).where(eq(users.email, DEMO_EMAIL)).limit(1);
+          return { id: user?.id ?? "00000000-0000-4000-8000-000000000001", name: user?.name ?? "Demo Founder", email: DEMO_EMAIL };
+        }
+        // Real signed-up accounts: scrypt password check
+        const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+        if (!user?.passwordHash) return null;
+        const { verifyPassword } = await import("@/lib/crypto");
+        if (!verifyPassword(password, user.passwordHash)) return null;
+        return { id: user.id, name: user.name, email: user.email };
       },
     }),
   ],

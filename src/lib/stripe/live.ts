@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { eq, and } from "drizzle-orm";
 import { db } from "@/db";
 import { stripeConnections, invoices, customers } from "@/db/schema";
-import type { StripeProvider } from "./provider";
+import type { StripeProvider, HistoricalInvoice } from "./provider";
 import { encrypt, decrypt } from "@/lib/crypto";
 
 export function getStripe(secretKey = process.env.STRIPE_SECRET_KEY) {
@@ -67,5 +67,39 @@ export const liveProvider: StripeProvider = {
     }
     await db.update(stripeConnections).set({ lastSyncAt: new Date() }).where(and(eq(stripeConnections.id, connectionId)));
     return { synced };
+  },
+  /**
+   * Live historical import: Stripe invoice list has no 30-day limit (only
+   * events do), so we page through created-gte invoices. Failure context comes
+   * from the invoice object itself, not the events API.
+   */
+  async fetchHistoricalInvoices(connectionId: string, sinceDays = 90): Promise<HistoricalInvoice[]> {
+    const [conn] = await db.select().from(stripeConnections).where(eq(stripeConnections.id, connectionId));
+    if (!conn?.stripeAccountId) throw new Error("Connection not authorized");
+    const stripe = getStripe();
+    const out: HistoricalInvoice[] = [];
+    const createdGte = Math.floor((Date.now() - sinceDays * 86_400_000) / 1000);
+    for await (const inv of stripe.invoices.list({ created: { gte: createdGte }, limit: 100 }, { stripeAccount: conn.stripeAccountId })) {
+      const email = inv.customer_email ?? "unknown@customer";
+      const name = inv.customer_name ?? null;
+      // Prefer the newest payment_attempt failure code embedded on the invoice
+      const invLike = inv as unknown as { last_finalization_error?: { code?: string } };
+      const declineCode = invLike.last_finalization_error?.code
+        ?? (inv.attempt_count && inv.attempt_count > 1 ? "generic_decline" : null);
+      out.push({
+        stripeInvoiceId: inv.id,
+        stripeCustomerId: typeof inv.customer === "string" ? inv.customer : null,
+        customerEmail: email,
+        customerName: name,
+        amountDue: inv.amount_due,
+        currency: inv.currency,
+        status: inv.status as string,
+        dueDate: new Date((inv.due_date ?? inv.created) * 1000),
+        hostedUrl: inv.hosted_invoice_url ?? null,
+        createdAtStripe: new Date(inv.created * 1000),
+        declineCode: declineCode ?? null,
+      });
+    }
+    return out;
   },
 };

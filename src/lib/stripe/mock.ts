@@ -1,7 +1,7 @@
-import { eq, and } from "drizzle-orm";
+import { eq, and, gte, desc } from "drizzle-orm";
 import { db } from "@/db";
-import { stripeConnections, invoices, customers } from "@/db/schema";
-import type { StripeProvider } from "./provider";
+import { stripeConnections, invoices, customers, paymentFailures } from "@/db/schema";
+import type { StripeProvider, HistoricalInvoice } from "./provider";
 import { encrypt } from "@/lib/crypto";
 
 export const mockProvider: StripeProvider = {
@@ -10,6 +10,35 @@ export const mockProvider: StripeProvider = {
     const rows = await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.connectionId, connectionId));
     await db.update(stripeConnections).set({ lastSyncAt: new Date() }).where(eq(stripeConnections.id, connectionId));
     return { synced: rows.length };
+  },
+  /**
+   * Mock historical import: derives from the deterministic demo seed (same rows
+   * a real Stripe account would return). Rows already stored locally come back
+   * so re-import stays idempotent through the upsert path.
+   */
+  async fetchHistoricalInvoices(connectionId: string, sinceDays = 90): Promise<HistoricalInvoice[]> {
+    const cutoff = new Date(Date.now() - sinceDays * 86_400_000);
+    const rows = await db
+      .select({ inv: invoices, cust: customers, fail: paymentFailures.declineCode })
+      .from(invoices)
+      .innerJoin(customers, eq(customers.id, invoices.customerId))
+      .leftJoin(paymentFailures, eq(paymentFailures.invoiceId, invoices.id))
+      .where(and(eq(invoices.connectionId, connectionId), gte(invoices.createdAtStripe, cutoff)))
+      .orderBy(desc(invoices.createdAtStripe))
+      .limit(200);
+    return rows.map(({ inv, cust, fail }) => ({
+      stripeInvoiceId: inv.stripeInvoiceId,
+      stripeCustomerId: cust.stripeCustomerId,
+      customerEmail: cust.email,
+      customerName: cust.name,
+      amountDue: inv.amountDue,
+      currency: inv.currency,
+      status: inv.status,
+      dueDate: inv.dueDate,
+      hostedUrl: inv.hostedUrl,
+      createdAtStripe: inv.createdAtStripe,
+      declineCode: fail ?? null,
+    }));
   },
 };
 

@@ -47,3 +47,18 @@ export function verifyToken<T>(token: string): T | null {
     return null;
   }
 }
+
+/** scrypt password hashing for signup. Format: base64(salt):base64(hash). */
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, 64);
+  return `${salt.toString("base64")}:${hash.toString("base64")}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [saltB64, hashB64] = stored.split(":");
+  if (!saltB64 || !hashB64) return false;
+  const hash = crypto.scryptSync(password, Buffer.from(saltB64, "base64"), 64);
+  const expected = Buffer.from(hashB64, "base64");
+  return hash.length === expected.length && crypto.timingSafeEqual(hash, expected);
+}

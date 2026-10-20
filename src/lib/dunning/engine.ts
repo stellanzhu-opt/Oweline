@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   orgs, stripeConnections, customers, invoices, paymentFailures,
@@ -9,6 +9,8 @@ import { signToken } from "@/lib/crypto";
 import { buildDunningEmail } from "@/lib/email/templates";
 import { sendEmail } from "@/lib/email/send";
 import { notifyOrg } from "@/lib/notify/dispatch";
+import { getOrgTier, isReadOnly } from "@/lib/plans/plan";
+import { plansBilling } from "@/db/schema";
 
 const DAY = 86_400_000;
 const MAX_SENDS_PER_24H = 5;
@@ -36,6 +38,16 @@ export function evaluatePause(ctx: PauseContext): "send" | "paused" | "skipped" 
   if (ctx.invoiceStatus !== "open" || ctx.disputeOpen) return "paused";
   if (ctx.sendsLast24h >= MAX_SENDS_PER_24H) return "paused";
   return "send";
+}
+
+/** Pure helper: backfilled invoices stay paused until explicitly confirmed. */
+export function canChaseInvoice(backfillStatus: string | null): boolean {
+  return backfillStatus !== "imported";
+}
+
+/** Pure helper: approval queue anti-pileup — awaiting events older than 7 days auto-skip. */
+export function isApprovalTimedOut(scheduledAt: Date, now: Date, maxDays = 7): boolean {
+  return now.getTime() - scheduledAt.getTime() > maxDays * DAY;
 }
 
 /** Pure decision helper — which rule offsets are due for this invoice. */
@@ -125,12 +137,21 @@ export async function runDunningCycle(): Promise<CycleSummary> {
   const now = new Date();
   const summary: CycleSummary = { orgsProcessed: 0, eventsCreated: 0, eventsSent: 0, eventsPaused: 0, eventsSkipped: 0 };
 
+  // Lazy trial downgrade: expired trials become read-only rows.
+  await db.update(plansBilling).set({ plan: "read_only" }).where(and(eq(plansBilling.plan, "trial"), sql`${plansBilling.trialEndsAt} < now()`));
+
   const allOrgs = await db.select().from(orgs);
   for (const org of allOrgs) {
     const conns = await db.select().from(stripeConnections).where(and(eq(stripeConnections.orgId, org.id), eq(stripeConnections.status, "active")));
     if (conns.length === 0) continue;
+    // Tier gate: read-only orgs (expired trial / canceled) are not chased.
+    const { tier } = await getOrgTier(org.id, now);
+    if (isReadOnly(tier)) continue;
     summary.orgsProcessed++;
     const connIds = conns.map((c) => c.id);
+
+    // Approval anti-pileup: skip awaiting events older than 7 days.
+    await db.execute(sql`update dunning_events de set status = 'skipped' from dunning_rules dr where de.rule_id = dr.id and dr.org_id = ${org.id} and de.status = 'awaiting_approval' and de.scheduled_at < now() - interval '7 days'`);
 
     const rules = await db.select().from(dunningRules).where(and(eq(dunningRules.orgId, org.id), eq(dunningRules.enabled, true)));
     const byCategory = new Map<string, { offsetDays: number; ruleId: string; requireApproval: boolean }[]>();
@@ -144,7 +165,11 @@ export async function runDunningCycle(): Promise<CycleSummary> {
       .select({ invoice: invoices, customer: customers })
       .from(invoices)
       .innerJoin(customers, eq(customers.id, invoices.customerId))
-      .where(and(inArray(invoices.connectionId, connIds), eq(invoices.status, "open")));
+      .where(and(
+        inArray(invoices.connectionId, connIds),
+        eq(invoices.status, "open"),
+        or(isNull(invoices.backfillStatus), ne(invoices.backfillStatus, "imported")),
+      ));
 
     let awaitingCreated = 0;
     for (const { invoice } of invRows) {
@@ -176,9 +201,21 @@ export async function runDunningCycle(): Promise<CycleSummary> {
       }
     }
 
-    // Path B notification: digest when new approvals are waiting
-    if (awaitingCreated > 0) {
-      await notifyOrg(org.id, "ChargeRecover: approval needed", `${awaitingCreated} dunning email(s) are awaiting your approval.`);
+    // Path B notification: merged digest, de-duplicated to one per 24h.
+    const [oldestAwaiting] = await db
+      .select({ scheduledAt: dunningEvents.scheduledAt })
+      .from(dunningEvents)
+      .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
+      .where(and(eq(dunningRules.orgId, org.id), eq(dunningEvents.status, "awaiting_approval")))
+      .orderBy(dunningEvents.scheduledAt)
+      .limit(1);
+    const oldestDays = oldestAwaiting ? Math.floor((now.getTime() - oldestAwaiting.scheduledAt.getTime()) / DAY) : 0;
+    const digestDue = awaitingCreated > 0 || oldestDays >= 2;
+    const lastDigestAt = org.approvalDigestLastSentAt?.getTime() ?? 0;
+    if (digestDue && now.getTime() - lastDigestAt >= DAY) {
+      const oldestNote = oldestDays >= 2 ? ` Oldest one has been waiting ${oldestDays} day(s).` : "";
+      await notifyOrg(org.id, "ChargeRecover: approval needed", `${awaitingCreated > 0 ? awaitingCreated + " new" : "Several"} dunning email(s) are awaiting your approval.${oldestNote}`);
+      await db.update(orgs).set({ approvalDigestLastSentAt: now }).where(eq(orgs.id, org.id));
     }
     // Send pass: auto-send pending events whose time has come
     const pending = await db

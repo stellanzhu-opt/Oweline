@@ -5,8 +5,8 @@ import { invoices, customers, paymentFailures, dunningEvents, dunningRules, emai
 import { eq, and, sql, desc } from "drizzle-orm";
 import { daysBetween, formatUsd } from "@/lib/utils";
 import { getDemoOrg } from "@/lib/audit";
-import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction } from "@/app/actions";
-import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge, Table, Th, Td, PageHeader } from "@/components/ui";
+import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction, callOutcomeAction } from "@/app/actions";
+import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge, Table, Th, Td, PageHeader, Input, Select } from "@/components/ui";
 import { AgingChart } from "@/components/aging-chart";
 import { getLang, createT, type DictKey } from "@/i18n";
 
@@ -142,7 +142,7 @@ export default async function OverviewPage() {
           </CardHeader>
           <CardContent>
             <Table>
-              <thead><tr><Th>Customer</Th><Th>Amount</Th><Th>Days overdue</Th><Th>{t("ov.callThEmail")}</Th></tr></thead>
+              <thead><tr><Th>Customer</Th><Th>Amount</Th><Th>Days overdue</Th><Th>{t("ov.callThEmail")}</Th><Th className="text-right">{t("ov.callLog")}</Th></tr></thead>
               <tbody>
                 {callList.map(({ inv, cust }) => (
                   <tr key={inv.id}>
@@ -150,6 +150,22 @@ export default async function OverviewPage() {
                     <Td>{formatUsd(inv.amountDue)}</Td>
                     <Td>{daysBetween(new Date(), inv.dueDate)}d</Td>
                     <Td>{cust.email}</Td>
+                    <Td>
+                      <details>
+                        <summary className="cursor-pointer text-right text-xs font-medium text-primary hover:underline">{t("ov.callLog")}</summary>
+                        <form action={callOutcomeAction} className="mt-2 grid w-72 gap-2 rounded-lg border border-border bg-muted/50 p-3 text-left">
+                          <input type="hidden" name="invoiceId" value={inv.id} />
+                          <Select name="outcome" defaultValue="promised" className="h-8 text-xs">
+                            <option value="connected">{t("ov.callConnected")}</option>
+                            <option value="promised">{t("ov.callPromised")}</option>
+                            <option value="no_answer">{t("ov.callNoAnswer")}</option>
+                          </Select>
+                          <Input type="date" name="promisedDate" className="h-8 text-xs" />
+                          <Input name="note" placeholder={t("ov.callNote")} className="h-8 text-xs" />
+                          <Button type="submit" size="sm" variant="outline">{t("ov.callSave")}</Button>
+                        </form>
+                      </details>
+                    </Td>
                   </tr>
                 ))}
               </tbody>

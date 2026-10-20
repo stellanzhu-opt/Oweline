@@ -1,7 +1,7 @@
 import { getReadyDb, db } from "@/db";
 import { orgs, stripeConnections } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { saveOrgAction, simulateConnectAction, disconnectAction, saveNotificationAction } from "@/app/actions";
+import { saveOrgAction, simulateConnectAction, disconnectAction, saveNotificationAction, runBackfillAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge, Input, Label } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
@@ -44,6 +44,18 @@ export default async function SettingsPage() {
             <div className="sm:col-span-2">
               <Button type="submit">{t("st.saveOrg")}</Button>
             </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("bf.importBtn")}</CardTitle>
+          <CardDescription>{t("bf.importDesc")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form action={runBackfillAction}>
+            <Button type="submit" variant="outline" disabled={conn?.status !== "active"}>{t("bf.importBtn")}</Button>
           </form>
         </CardContent>
       </Card>

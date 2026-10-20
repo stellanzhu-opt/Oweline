@@ -28,6 +28,7 @@ export const planStatusEnum = pgEnum("plan_status", ["active", "canceled", "past
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
+  passwordHash: text("password_hash"),
   name: text("name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -66,6 +67,9 @@ export const orgs = pgTable("orgs", {
   brandName: text("brand_name").notNull(),
   replyToEmail: text("reply_to_email").notNull(),
   timezone: text("timezone").notNull().default("America/New_York"),
+  invoiceVolumeBracket: text("invoice_volume_bracket"),
+  invoicingPlatform: text("invoicing_platform"),
+  approvalDigestLastSentAt: timestamp("approval_digest_last_sent_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -110,6 +114,7 @@ export const invoices = pgTable(
     createdAtStripe: timestamp("created_at_stripe", { withTimezone: true }).notNull().defaultNow(),
     disputeOpen: boolean("dispute_open").notNull().default(false),
     promisedPaymentDate: timestamp("promised_payment_date", { withTimezone: true }),
+    backfillStatus: text("backfill_status"), // null=native | imported | confirmed
   }
 );
 
@@ -165,6 +170,7 @@ export const plansBilling = pgTable("plans_billing", {
   stripeSubscriptionId: text("stripe_subscription_id"),
   status: planStatusEnum("status"),
   currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+  trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
 });
 
 export const auditReports = pgTable("audit_reports", {
@@ -201,3 +207,13 @@ export const emailOutbox = pgTable("email_outbox", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+
+
+export const callOutcomes = pgTable("call_outcomes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  invoiceId: uuid("invoice_id").notNull(),
+  outcome: text("outcome").notNull(), // connected | promised | no_answer
+  promisedDate: timestamp("promised_date", { withTimezone: true }),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
