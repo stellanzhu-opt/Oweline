@@ -70,8 +70,8 @@ export default async function RulesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Automation you earn — gradual delegation</CardTitle>
-          <CardDescription>Approval exists to protect customer relationships early on. As a category builds a track record, hand control over to the engine.</CardDescription>
+          <CardTitle>{t("rl.delegTitle")}</CardTitle>
+          <CardDescription>{t("rl.delegDesc")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           {(["invoice_unpaid", "soft", "expired", "hard"] as const).map((cat) => {
@@ -88,10 +88,10 @@ export default async function RulesPage() {
                   <form action={toggleAutoApproveAction}>
                     <input type="hidden" name="category" value={cat} />
                     <input type="hidden" name="enable" value="1" />
-                    <Button type="submit" variant="outline" size="sm">Switch to auto-send</Button>
+                    <Button type="submit" variant="outline" size="sm">{t("rl.autoBtn")}</Button>
                   </form>
                 ) : (
-                  <Badge variant="success">auto-send</Badge>
+                  <Badge variant="success">{t("rl.autoBadge")}</Badge>
                 )}
               </div>
             );
@@ -161,6 +161,7 @@ export default async function RulesPage() {
     </div>
   );
 }
+
 
 
 

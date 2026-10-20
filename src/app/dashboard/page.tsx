@@ -137,12 +137,12 @@ export default async function OverviewPage() {
       {callList.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Call list</CardTitle>
-            <p className="text-sm text-muted-foreground">Final reminders already sent — a 2-minute phone call beats another email.</p>
+            <CardTitle>{t("ov.callTitle")}</CardTitle>
+            <p className="text-sm text-muted-foreground">{t("ov.callSub")}</p>
           </CardHeader>
           <CardContent>
             <Table>
-              <thead><tr><Th>Customer</Th><Th>Amount</Th><Th>Days overdue</Th><Th>Email</Th></tr></thead>
+              <thead><tr><Th>Customer</Th><Th>Amount</Th><Th>Days overdue</Th><Th>{t("ov.callThEmail")}</Th></tr></thead>
               <tbody>
                 {callList.map(({ inv, cust }) => (
                   <tr key={inv.id}>
@@ -201,5 +201,6 @@ export default async function OverviewPage() {
     </div>
   );
 }
+
 
 

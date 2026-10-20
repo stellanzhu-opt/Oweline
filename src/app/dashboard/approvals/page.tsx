@@ -77,7 +77,7 @@ export default async function ApprovalsPage() {
                         </form>
                         <form action={holdEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
-                          <Button variant="ghost" size="sm" type="submit">Hold 7d</Button>
+                          <Button variant="ghost" size="sm" type="submit">{t("ap.hold")}</Button>
                         </form>
                         <form action={skipEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
@@ -98,5 +98,6 @@ export default async function ApprovalsPage() {
     </div>
   );
 }
+
 
 

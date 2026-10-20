@@ -257,7 +257,20 @@ export const en = {
   "ov.attrResolved": "{count} resolved in total",
 
   // ── billing: recommended plan ──
-  "bl.recommended": "Recommended",
+  "ap.hold": "Hold 7d",
+"ov.callTitle": "Call list",
+"ov.callSub": "Final reminders already sent — a 2-minute phone call beats another email.",
+"ov.callThEmail": "Email",
+"rl.delegTitle": "Automation you earn — gradual delegation",
+"rl.delegDesc": "Approval exists to protect customer relationships early on. As a category builds a track record, hand control over to the engine.",
+"rl.autoBtn": "Switch to auto-send",
+"rl.autoBadge": "auto-send",
+"st.notifTitle": "Notifications",
+"st.notifDesc": "Get pinged when approvals are waiting or an invoice gets paid. Telegram: message our bot once, then paste your chat ID.",
+"st.notifChannel": "Channel",
+"st.notifTarget": "Target (email or chat ID)",
+"st.notifAdd": "Add channel",
+"bl.annualNote": "Save about 20% with annual billing.","bl.recommended": "Recommended",
 } as const;
 
 export type DictKey = keyof typeof en;
@@ -516,9 +529,23 @@ export const zh: Record<DictKey, string> = {
   "ov.attrResolved": "共解决 {count} 笔",
 
   // ── billing: recommended plan ──
-  "bl.recommended": "推荐",
+  "ap.hold": "顺延 7 天",
+"ov.callTitle": "电话清单",
+"ov.callSub": "最终提醒已发出 —— 一通 2 分钟的电话胜过再发一封邮件。",
+"ov.callThEmail": "邮箱",
+"rl.delegTitle": "自动化是挣来的 —— 渐进放权",
+"rl.delegDesc": "审批机制是为了在早期保护客户关系。当某个分类建立起track record后，可以把控制权交给引擎。",
+"rl.autoBtn": "切换为自动发送",
+"rl.autoBadge": "自动发送",
+"st.notifTitle": "通知渠道",
+"st.notifDesc": "有待审批或回款到账时提醒你。Telegram：先给我们的 bot 发一条消息，然后填入你的 chat ID。",
+"st.notifChannel": "渠道",
+"st.notifTarget": "目标（邮箱或 chat ID）",
+"st.notifAdd": "添加渠道",
+"bl.annualNote": "年付约省 20%。","bl.recommended": "推荐",
 };
 
 export const dict = { en, zh } as const;
+
 
 

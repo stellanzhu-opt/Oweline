@@ -39,6 +39,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("bl.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("bl.sub")}</p>
+      <p className="text-xs text-muted-foreground">{t("bl.annualNote")}</p>
       </div>
 
       {sp.success === "1" && (
@@ -102,6 +103,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     </div>
   );
 }
+
 
 
 

@@ -1,7 +1,7 @@
 import { and, eq, desc, sql, inArray, gte } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  invoices, paymentFailures, dunningEvents, stripeEvents, customers, plansBilling, stripeConnections,
+  invoices, paymentFailures, dunningEvents, dunningRules, stripeEvents, customers, plansBilling, stripeConnections,
 } from "@/db/schema";
 import { classifyDecline } from "./classify";
 import { notifyOrg } from "@/lib/notify/dispatch";
@@ -118,7 +118,16 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
       const invId = typeof obj.invoice === "string" ? obj.invoice : null;
       if (!invId) return { ok: false, detail: "missing invoice ref" };
       await db.update(invoices).set({ disputeOpen: true }).where(eq(invoices.stripeInvoiceId, invId));
-      return { ok: true, handled: "charge.dispute.created" };
+      // Gradual delegation auto-revoke: a dispute means trust is broken — put every
+      // rule of this org back under human approval before anything else sends.
+      const [disputedInv] = await db.select({ connectionId: invoices.connectionId }).from(invoices).where(eq(invoices.stripeInvoiceId, invId)).limit(1);
+      if (disputedInv) {
+        const [disputedConn] = await db.select({ orgId: stripeConnections.orgId }).from(stripeConnections).where(eq(stripeConnections.id, disputedInv.connectionId)).limit(1);
+        if (disputedConn) {
+          await db.update(dunningRules).set({ requireApproval: true }).where(eq(dunningRules.orgId, disputedConn.orgId));
+        }
+      }
+      return { ok: true, handled: "charge.dispute.created", detail: "delegation revoked" };
     }
     case "customer.subscription.created":
     case "customer.subscription.updated":
@@ -168,6 +177,9 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
 export async function recentEventLog(limit = 8) {
   return db.select().from(stripeEvents).orderBy(desc(stripeEvents.receivedAt)).limit(limit);
 }
+
+
+
 
 
 

@@ -27,9 +27,15 @@ export default async function AuditPage() {
           <CardDescription>{org ? t("audit.descReady") : t("audit.descInit")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <form action={runAuditAction}>
-            <Button type="submit" size="lg" disabled={!org}>{t("audit.submit")}<ArrowRight /></Button>
-          </form>
+          <div className="flex flex-wrap items-center gap-3">
+            <form action={runAuditAction}>
+              <Button type="submit" size="lg" disabled={!org}>{t("audit.submit")}<ArrowRight /></Button>
+            </form>
+            <a href="/api/audit/oauth/start">
+              <Button size="lg" variant="outline">Use your own Stripe data (read-only)</Button>
+            </a>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">Live mode only: connects your Stripe account read-only, no signup. Demo option below uses built-in sample data.</p>
           <ul className="mt-5 space-y-2.5 text-sm text-muted-foreground">
             {[t("audit.b1"), t("audit.b2"), t("audit.b3")].map((b) => (
               <li key={b} className="flex items-start gap-2">
@@ -43,3 +49,4 @@ export default async function AuditPage() {
     </main>
   );
 }
+

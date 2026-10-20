@@ -20,6 +20,19 @@ const TONE_OPENING: Record<Tone, string> = {
   final: "This is a final reminder before we pause work and escalate this invoice internally.",
 };
 
+/** Category-aware call to action: what we ask for depends on WHY payment failed. */
+function ctaForCategory(category: string, tone: Tone): string {
+  switch (category) {
+    case "expired":
+      return "Update your payment method";
+    case "hard":
+      return "Update payment details";
+    case "soft":
+      return tone === "final" ? "View & pay invoice" : "Retry your payment";
+    default:
+      return "View & pay invoice";
+  }
+}
 export function buildDunningEmail(input: DunningEmailInput): { subject: string; html: string } {
   const name = input.customerName ?? "there";
   const amount = formatUsd(input.amountDueCents);
@@ -34,7 +47,7 @@ export function buildDunningEmail(input: DunningEmailInput): { subject: string; 
 <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#111">
   <h2 style="margin:0 0 12px">${input.brandName}</h2>
   <p>Hi ${name},</p>
-  <p>${TONE_OPENING[input.tone]}</p>
+  <p>${input.category === "hard" ? "We were unable to process your saved payment method and want to make sure this is easy to fix." : TONE_OPENING[input.tone]}</p>
   <table style="width:100%;border-collapse:collapse;margin:16px 0">
     <tr><td style="padding:6px 0;color:#555">Invoice</td><td style="text-align:right">${input.invoiceRef}</td></tr>
     <tr><td style="padding:6px 0;color:#555">Amount due</td><td style="text-align:right"><strong>${amount}</strong></td></tr>
@@ -42,7 +55,7 @@ export function buildDunningEmail(input: DunningEmailInput): { subject: string; 
     <tr><td style="padding:6px 0;color:#555">Category</td><td style="text-align:right">${input.category.replace("_", " ")}</td></tr>
   </table>
   <p style="margin:20px 0">
-    <a href="${link}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block">View & pay invoice</a>
+    <a href="${link}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block">${ctaForCategory(input.category, input.tone)}</a>
   </p>
   <p style="color:#555;font-size:13px">If you have already paid or arranged payment, please disregard this message — or reply directly and it will reach ${input.brandName} immediately.</p>
   <hr style="border:none;border-top:1px solid #eee;margin:24px 0" />
@@ -52,3 +65,4 @@ export function buildDunningEmail(input: DunningEmailInput): { subject: string; 
 
   return { subject, html };
 }
+
