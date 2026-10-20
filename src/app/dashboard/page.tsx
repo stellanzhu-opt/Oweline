@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { Wallet, AlertTriangle, Zap, TrendingUp } from "lucide-react";
 import { getReadyDb, db } from "@/db";
-import { invoices, customers, paymentFailures, dunningEvents, emailOutbox } from "@/db/schema";
-import { eq, sql, desc } from "drizzle-orm";
+import { invoices, customers, paymentFailures, dunningEvents, dunningRules, emailOutbox } from "@/db/schema";
+import { eq, and, sql, desc } from "drizzle-orm";
 import { daysBetween, formatUsd } from "@/lib/utils";
 import { getDemoOrg } from "@/lib/audit";
 import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction } from "@/app/actions";
@@ -61,6 +61,22 @@ export default async function OverviewPage() {
 
   const [{ count: outboxCount } = { count: 0 }] = await db.select({ count: sql<number>`cast(count(*) as int)` }).from(emailOutbox);
 
+  // Call list (#13): open invoices 30+ days overdue whose final-notice email already
+  // went out — more emails add nothing; evidence says a phone call works better.
+  const finalSentInvIds = await db
+    .select({ invoiceId: dunningEvents.invoiceId })
+    .from(dunningEvents)
+    .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
+    .where(and(eq(dunningRules.tone, "final"), eq(dunningEvents.status, "sent")));
+  const finalIds = new Set(finalSentInvIds.map((r) => r.invoiceId));
+  const callList = (await db
+    .select({ inv: invoices, cust: customers })
+    .from(invoices)
+    .innerJoin(customers, eq(customers.id, invoices.customerId))
+    .where(eq(invoices.status, "open")))
+    .filter((r) => finalIds.has(r.inv.id) && daysBetween(new Date(), r.inv.dueDate) >= 30)
+    .slice(0, 5);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -117,6 +133,31 @@ export default async function OverviewPage() {
         </Card>
       </div>
 
+      {/* Row 3.5: call list */}
+      {callList.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Call list</CardTitle>
+            <p className="text-sm text-muted-foreground">Final reminders already sent — a 2-minute phone call beats another email.</p>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <thead><tr><Th>Customer</Th><Th>Amount</Th><Th>Days overdue</Th><Th>Email</Th></tr></thead>
+              <tbody>
+                {callList.map(({ inv, cust }) => (
+                  <tr key={inv.id}>
+                    <Td>{cust.name ?? cust.email}</Td>
+                    <Td>{formatUsd(inv.amountDue)}</Td>
+                    <Td>{daysBetween(new Date(), inv.dueDate)}d</Td>
+                    <Td>{cust.email}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Row 3: recent activity (2/3) + developer controls (1/3) */}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -160,3 +201,5 @@ export default async function OverviewPage() {
     </div>
   );
 }
+
+
