@@ -2,7 +2,7 @@ import { getReadyDb, db } from "@/db";
 import { dunningEvents, dunningRules, invoices, customers } from "@/db/schema";
 import { eq, inArray, desc } from "drizzle-orm";
 import { formatUsd, daysBetween } from "@/lib/utils";
-import { approveEventAction, skipEventAction } from "@/app/actions";
+import { approveEventAction, skipEventAction, holdEventAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge, Button } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
 
@@ -75,6 +75,10 @@ export default async function ApprovalsPage() {
                           <input type="hidden" name="eventId" value={ev.id} />
                           <Button variant="success" size="sm" type="submit">{t("ap.approve")}</Button>
                         </form>
+                        <form action={holdEventAction}>
+                          <input type="hidden" name="eventId" value={ev.id} />
+                          <Button variant="ghost" size="sm" type="submit">Hold 7d</Button>
+                        </form>
                         <form action={skipEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
                           <Button variant="ghost" size="sm" type="submit">{t("ap.skip")}</Button>
@@ -94,4 +98,5 @@ export default async function ApprovalsPage() {
     </div>
   );
 }
+
 

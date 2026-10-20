@@ -1,7 +1,7 @@
 import { getReadyDb, db } from "@/db";
 import { orgs, stripeConnections } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { saveOrgAction, simulateConnectAction, disconnectAction } from "@/app/actions";
+import { saveOrgAction, simulateConnectAction, disconnectAction, saveNotificationAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge, Input, Label } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
@@ -96,7 +96,31 @@ export default async function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Notifications</CardTitle>
+          <CardDescription>Get pinged when approvals are waiting or an invoice gets paid. Telegram: message our bot once, then paste your chat ID.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form action={saveNotificationAction} className="flex max-w-xl flex-wrap items-end gap-3">
+            <div>
+              <Label>Channel</Label>
+              <select name="channel" className="mt-1 block rounded-md border border-input bg-card px-3 py-2 text-sm">
+                <option value="email">Email digest</option>
+                <option value="telegram">Telegram</option>
+              </select>
+            </div>
+            <div className="flex-1">
+              <Label>Target (email or chat ID)</Label>
+              <Input name="target" placeholder="you@company.com or 123456789" className="mt-1" />
+            </div>
+            <Button type="submit">Add channel</Button>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   );
 }
+
 

@@ -20,7 +20,18 @@ export function ensureDb(db: DB): Promise<void> {
 
 async function prepare(db: DB) {
   await ensureSchema(db);
+  await runIncrementalMigrations(db);
   await seedDemoData(db);
+}
+
+/** Idempotent incremental migrations for existing databases (phase C onward). */
+async function runIncrementalMigrations(db: DB) {
+  const nc = await db.execute(sql`select to_regclass('public.notification_channels') as t`);
+  const ncExists = (nc.rows?.[0] as { t: string | null } | undefined)?.t;
+  if (!ncExists) {
+    const stmts = fs.readFileSync(path.join(process.cwd(), "drizzle", "0001_phase_c.sql"), "utf8");
+    await (db.$client as { exec: (s: string) => Promise<unknown> }).exec(stmts);
+  }
 }
 
 async function ensureSchema(db: DB) {
@@ -37,6 +48,7 @@ async function ensureSchema(db: DB) {
     const stmts = fs.readFileSync(path.join(dir, f), "utf8");
     await (db.$client as { exec: (s: string) => Promise<unknown> }).exec(stmts);
   }
+  return;
 }
 
 function mulberry32(seed: number) {
@@ -146,4 +158,6 @@ async function seedDemoData(db: DB) {
   const { ensureDefaultRules } = await import("@/lib/dunning/rules");
   await ensureDefaultRules(DEMO_ORG_ID);
 }
+
+
 

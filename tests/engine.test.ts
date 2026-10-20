@@ -2,10 +2,17 @@ import { describe, it, expect } from "vitest";
 import { evaluatePause, dueOffsets } from "@/lib/dunning/engine";
 
 describe("evaluatePause (pure pause conditions)", () => {
-  const ok = { invoiceStatus: "open", disputeOpen: false, suppressed: false, sendsLast24h: 0 };
+  const ok = { invoiceStatus: "open", disputeOpen: false, suppressed: false, sendsLast24h: 0, promisedPaymentDate: null };
 
   it("sends when nothing blocks", () => {
     expect(evaluatePause(ok)).toBe("send");
+  });
+
+  it("pauses when a promised payment date is in the future", () => {
+    expect(evaluatePause({ ...ok, promisedPaymentDate: new Date(Date.now() + 86_400_000) })).toBe("paused");
+  });
+  it("sends when the promised payment date has passed", () => {
+    expect(evaluatePause({ ...ok, promisedPaymentDate: new Date(Date.now() - 86_400_000) })).toBe("send");
   });
 
   it("skips suppressed recipients", () => {
@@ -61,5 +68,6 @@ describe("dueOffsets (pure schedule math)", () => {
     expect(dueOffsets(future, anchor, offsets)).toEqual([]);
   });
 });
+
 
 

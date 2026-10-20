@@ -1,9 +1,10 @@
 import { and, eq, desc, sql, inArray, gte } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  invoices, paymentFailures, dunningEvents, stripeEvents, customers, plansBilling,
+  invoices, paymentFailures, dunningEvents, stripeEvents, customers, plansBilling, stripeConnections,
 } from "@/db/schema";
 import { classifyDecline } from "./classify";
+import { notifyOrg } from "@/lib/notify/dispatch";
 
 /** Days between our dunning send and payment for the recovery to count as ours. */
 export const ATTRIBUTION_WINDOW_DAYS = 14;
@@ -72,6 +73,13 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
         .update(paymentFailures)
         .set({ resolvedAt: new Date(), resolution })
         .where(and(eq(paymentFailures.invoiceId, inv.id), sql`${paymentFailures.resolvedAt} is null`));
+      // Path B: recovery win notification to the paying user
+      {
+        const [conn] = await db.select({ orgId: stripeConnections.orgId }).from(stripeConnections).where(eq(stripeConnections.id, inv.connectionId)).limit(1);
+        if (conn) {
+          await notifyOrg(conn.orgId, "ChargeRecover: invoice paid", `Invoice ${inv.stripeInvoiceId} was paid (${resolution === "our_flow" ? "after your follow-up" : "Stripe auto-retry"}).`);
+        }
+      }
       // Stop scheduled dunning for this invoice
       await db
         .update(dunningEvents)
@@ -160,6 +168,7 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
 export async function recentEventLog(limit = 8) {
   return db.select().from(stripeEvents).orderBy(desc(stripeEvents.receivedAt)).limit(limit);
 }
+
 
 
 

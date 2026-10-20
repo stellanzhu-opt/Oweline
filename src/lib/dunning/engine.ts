@@ -8,6 +8,7 @@ import { daysBetween } from "@/lib/utils";
 import { signToken } from "@/lib/crypto";
 import { buildDunningEmail } from "@/lib/email/templates";
 import { sendEmail } from "@/lib/email/send";
+import { notifyOrg } from "@/lib/notify/dispatch";
 
 const DAY = 86_400_000;
 const MAX_SENDS_PER_24H = 5;
@@ -25,11 +26,13 @@ export interface PauseContext {
   disputeOpen: boolean;
   suppressed: boolean;
   sendsLast24h: number;
+  promisedPaymentDate: Date | null;
 }
 
 /** Pure decision helper — unit tested. */
 export function evaluatePause(ctx: PauseContext): "send" | "paused" | "skipped" {
   if (ctx.suppressed) return "skipped";
+  if (ctx.promisedPaymentDate && ctx.promisedPaymentDate.getTime() > Date.now()) return "paused";
   if (ctx.invoiceStatus !== "open" || ctx.disputeOpen) return "paused";
   if (ctx.sendsLast24h >= MAX_SENDS_PER_24H) return "paused";
   return "send";
@@ -86,6 +89,7 @@ async function sendEvent(eventId: string): Promise<"sent" | "paused" | "skipped"
     disputeOpen: row.invoice.disputeOpen,
     suppressed: suppressed.length > 0,
     sendsLast24h: count,
+    promisedPaymentDate: row.invoice.promisedPaymentDate ?? null,
   });
   if (verdict !== "send") {
     await db.update(dunningEvents).set({ status: verdict }).where(eq(dunningEvents.id, eventId));
@@ -106,7 +110,12 @@ async function sendEvent(eventId: string): Promise<"sent" | "paused" | "skipped"
       "/api/unsubscribe/" +
       signToken({ email: row.customer.email, orgId: row.org.id }),
   });
-  const res = await sendEmail({ orgId: row.org.id, to: row.customer.email, subject: email.subject, html: email.html });
+  // Multi-contact routing: primary customer email + stored billing contacts (AP dept etc.)
+  const recipients = Array.from(new Set([row.customer.email, ...(row.customer.billingContacts ?? [])]));
+  let res: Awaited<ReturnType<typeof sendEmail>> = { id: "none", via: "outbox" };
+  for (const to of recipients) {
+    res = await sendEmail({ orgId: row.org.id, to, subject: email.subject, html: email.html });
+  }
   await db.update(dunningEvents).set({ status: "sent", sentAt: new Date(), emailMessageId: res.id }).where(eq(dunningEvents.id, eventId));
   return "sent";
 }
@@ -137,6 +146,7 @@ export async function runDunningCycle(): Promise<CycleSummary> {
       .innerJoin(customers, eq(customers.id, invoices.customerId))
       .where(and(inArray(invoices.connectionId, connIds), eq(invoices.status, "open")));
 
+    let awaitingCreated = 0;
     for (const { invoice } of invRows) {
       const [latestFailure] = await db
         .select()
@@ -162,9 +172,14 @@ export async function runDunningCycle(): Promise<CycleSummary> {
           scheduledAt: now,
         });
         summary.eventsCreated++;
+        if (o.requireApproval) awaitingCreated++;
       }
     }
 
+    // Path B notification: digest when new approvals are waiting
+    if (awaitingCreated > 0) {
+      await notifyOrg(org.id, "ChargeRecover: approval needed", `${awaitingCreated} dunning email(s) are awaiting your approval.`);
+    }
     // Send pass: auto-send pending events whose time has come
     const pending = await db
       .select({ id: dunningEvents.id })
@@ -193,5 +208,8 @@ export async function skipEvent(eventId: string) {
     .set({ status: "skipped" })
     .where(inArray(dunningEvents.id, [eventId]));
 }
+
+
+
 
 

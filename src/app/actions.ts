@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { db, getReadyDb } from "@/db";
 import { auth, signIn, signOut, DEMO_EMAIL, DEMO_PASSWORD } from "@/auth";
-import { orgs, stripeConnections, dunningRules, plansBilling, customers, invoices } from "@/db/schema";
+import { orgs, stripeConnections, dunningRules, plansBilling, customers, invoices, dunningEvents, notificationChannels } from "@/db/schema";
 import { getProvider } from "@/lib/stripe/provider";
 import { simulateConnect, simulateDisconnect, buildSimulatedEvent } from "@/lib/stripe/mock";
 import { handleStripeEvent } from "@/lib/stripe/events";
@@ -106,6 +106,31 @@ export async function saveRulesAction(formData: FormData) {
   revalidatePath("/dashboard/rules");
 }
 
+export async function holdEventAction(formData: FormData) {
+  const eventId = String(formData.get("eventId") ?? "");
+  const [ev] = await db.select().from(dunningEvents).where(eq(dunningEvents.id, eventId)).limit(1);
+  if (!ev) return;
+  await db.update(invoices).set({ promisedPaymentDate: new Date(Date.now() + 7 * 86_400_000) }).where(eq(invoices.id, ev.invoiceId));
+  await db.update(dunningEvents).set({ status: "paused" }).where(eq(dunningEvents.id, eventId));
+  revalidatePath("/dashboard/approvals");
+}
+
+export async function saveNotificationAction(formData: FormData) {
+  const org = await requireDemoOrg();
+  const channel = String(formData.get("channel") ?? "email");
+  const target = String(formData.get("target") ?? "").trim();
+  if (!target) return;
+  await db.insert(notificationChannels).values({ orgId: org.id, channel, target, enabled: true });
+  revalidatePath("/dashboard/settings");
+}
+
+export async function toggleAutoApproveAction(formData: FormData) {
+  const org = await requireDemoOrg();
+  const category = String(formData.get("category") ?? "");
+  const enable = String(formData.get("enable")) === "1";
+  await db.update(dunningRules).set({ requireApproval: !enable }).where(and(eq(dunningRules.orgId, org.id), eq(dunningRules.category, category as "soft" | "expired" | "hard" | "invoice_unpaid")));
+  revalidatePath("/dashboard/rules");
+}
 export async function saveOrgAction(formData: FormData) {
   const org = await requireDemoOrg();
   const brandName = String(formData.get("brandName") ?? org.brandName).trim() || org.brandName;
@@ -180,6 +205,8 @@ export async function simulateRecoveryAction() {
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/invoices");
 }
+
+
 
 
 

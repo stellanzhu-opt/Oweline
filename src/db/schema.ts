@@ -109,6 +109,7 @@ export const invoices = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true }),
     createdAtStripe: timestamp("created_at_stripe", { withTimezone: true }).notNull().defaultNow(),
     disputeOpen: boolean("dispute_open").notNull().default(false),
+    promisedPaymentDate: timestamp("promised_payment_date", { withTimezone: true }),
   }
 );
 
@@ -174,6 +175,15 @@ export const auditReports = pgTable("audit_reports", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const notificationChannels = pgTable("notification_channels", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull(),
+  channel: text("channel").notNull(), // email | telegram | slack
+  target: text("target").notNull(), // email address or telegram chat id
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const stripeEvents = pgTable("stripe_events", {
   id: uuid("id").primaryKey().defaultRandom(),
   eventId: text("event_id").notNull().unique(),
@@ -190,3 +200,4 @@ export const emailOutbox = pgTable("email_outbox", {
   status: text("status").notNull().default("sent"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
