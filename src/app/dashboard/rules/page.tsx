@@ -1,6 +1,7 @@
 import { getReadyDb, db } from "@/db";
 import { dunningRules } from "@/db/schema";
 import { eq, asc } from "drizzle-orm";
+import { FileWarning, RefreshCw, CalendarX, Ban } from "lucide-react";
 import { saveRulesAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, Button, Select, Input, Label } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
@@ -12,6 +13,13 @@ const CATEGORY_KEY: Record<string, DictKey> = {
   soft: "rl.cat_soft",
   expired: "rl.cat_expired",
   hard: "rl.cat_hard",
+};
+
+const CATEGORY_ICON: Record<string, React.ReactNode> = {
+  invoice_unpaid: <FileWarning />,
+  soft: <RefreshCw />,
+  expired: <CalendarX />,
+  hard: <Ban />,
 };
 
 export default async function RulesPage() {
@@ -31,22 +39,27 @@ export default async function RulesPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("rl.title")}</h1>
-        <p className="text-sm text-gray-500">{t("rl.sub")}</p>
+        <p className="text-sm text-muted-foreground">{t("rl.sub")}</p>
       </div>
 
       <form action={saveRulesAction} className="space-y-6">
         {[...byCategory.entries()].map(([category, list]) => (
           <Card key={category}>
             <CardHeader>
-              <CardTitle>{t(CATEGORY_KEY[category])}</CardTitle>
-              <p className="text-xs text-gray-500">{t("rl.fires", { count: list.length })}</p>
+              <div className="flex items-center gap-2.5">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-secondary text-secondary-foreground [&_svg]:size-4">{CATEGORY_ICON[category]}</span>
+                <div>
+                  <CardTitle>{t(CATEGORY_KEY[category])}</CardTitle>
+                  <p className="text-xs text-muted-foreground">{t("rl.fires", { count: list.length })}</p>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               {list.map((r) => (
-                <div key={r.id} className="grid items-end gap-3 rounded-lg border border-gray-100 bg-gray-50/50 p-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div key={r.id} className="grid items-end gap-3 rounded-lg border border-border/60 bg-muted/50 p-4 sm:grid-cols-2 lg:grid-cols-5">
                   <div>
                     <Label>{t("rl.trigger")}</Label>
-                    <p className="mt-1 text-sm font-semibold text-gray-800">{t("rl.day", { offset: r.offsetDays })}</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">{t("rl.day", { offset: r.offsetDays })}</p>
                   </div>
                   <div>
                     <Label>{t("rl.tone")}</Label>
@@ -67,15 +80,15 @@ export default async function RulesPage() {
                   </div>
                   <div className="flex flex-col gap-2 pt-1">
                     <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" name={`rule_${r.id}_enabled`} defaultChecked={r.enabled} className="h-4 w-4 rounded border-gray-300" />
+                      <input type="checkbox" name={`rule_${r.id}_enabled`} defaultChecked={r.enabled} className="h-4 w-4 rounded border-input" />
                       {t("rl.enabled")}
                     </label>
                     <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" name={`rule_${r.id}_requireApproval`} defaultChecked={r.requireApproval} className="h-4 w-4 rounded border-gray-300" />
+                      <input type="checkbox" name={`rule_${r.id}_requireApproval`} defaultChecked={r.requireApproval} className="h-4 w-4 rounded border-input" />
                       {t("rl.requireApproval")}
                     </label>
                   </div>
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs text-muted-foreground">
                     {r.requireApproval ? t("rl.hintApproval") : t("rl.hintAuto")}
                   </p>
                 </div>
@@ -91,3 +104,5 @@ export default async function RulesPage() {
     </div>
   );
 }
+
+

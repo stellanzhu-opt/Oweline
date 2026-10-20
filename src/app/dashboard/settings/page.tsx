@@ -23,7 +23,7 @@ export default async function SettingsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("st.title")}</h1>
-        <p className="text-sm text-gray-500">{t("st.sub")}</p>
+        <p className="text-sm text-muted-foreground">{t("st.sub")}</p>
       </div>
 
       <Card>
@@ -59,16 +59,16 @@ export default async function SettingsPage() {
           <CardDescription>{mode === "mock" ? t("st.connDescMock") : t("st.connDescLive")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid max-w-xl gap-3 text-sm text-gray-600">
-            <div className="flex justify-between border-b border-gray-100 pb-2">
+          <div className="grid max-w-xl gap-3 text-sm text-muted-foreground">
+            <div className="flex justify-between border-b border-border/60 pb-2">
               <span>{t("st.account")}</span>
               <span className="font-mono text-xs">{conn?.stripeAccountId ?? "—"}</span>
             </div>
-            <div className="flex justify-between border-b border-gray-100 pb-2">
+            <div className="flex justify-between border-b border-border/60 pb-2">
               <span>{t("st.scope")}</span>
               <span>{conn?.scope ?? "—"}</span>
             </div>
-            <div className="flex justify-between border-b border-gray-100 pb-2">
+            <div className="flex justify-between border-b border-border/60 pb-2">
               <span>{t("st.lastSync")}</span>
               <span>{conn?.lastSyncAt ? new Date(conn.lastSyncAt).toLocaleString() : t("common.never")}</span>
             </div>
@@ -90,8 +90,8 @@ export default async function SettingsPage() {
             )}
           </div>
 
-          <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-xs text-gray-500">
-            <p className="font-medium text-gray-700">{t("st.webhookTitle")}</p>
+          <div className="rounded-lg border border-dashed border-input bg-muted p-4 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">{t("st.webhookTitle")}</p>
             <code className="mt-1 block font-mono">{appUrl}/api/webhooks/stripe/connect</code>
           </div>
         </CardContent>
@@ -99,3 +99,4 @@ export default async function SettingsPage() {
     </div>
   );
 }
+

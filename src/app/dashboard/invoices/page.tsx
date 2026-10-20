@@ -30,11 +30,11 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{t("inv.title")}</h1>
-          <p className="text-sm text-gray-500">{t("inv.sub")}</p>
+          <p className="text-sm text-muted-foreground">{t("inv.sub")}</p>
         </div>
         <a
           href={`/api/invoices/export${status ? `?status=${status}` : ""}`}
-          className="inline-flex h-8 items-center rounded-md border border-gray-300 bg-white px-3 text-xs font-medium text-gray-800 hover:bg-gray-50"
+          className="inline-flex h-8 items-center rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
         >
           {t("inv.export")}
         </a>
@@ -48,7 +48,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
             className={`rounded-full border px-3 py-1 text-xs font-medium ${
               status === f.value || (!status && !f.value)
                 ? "border-indigo-200 bg-indigo-50 text-indigo-700"
-                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                : "border-border bg-card text-muted-foreground hover:bg-muted"
             }`}
           >
             {t(f.key)}
@@ -78,7 +78,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                   <tr key={inv.id}>
                     <Td>
                       <span className="font-medium">{cust.name ?? "—"}</span>
-                      <span className="block text-xs text-gray-400">{cust.email}</span>
+                      <span className="block text-xs text-muted-foreground">{cust.email}</span>
                     </Td>
                     <Td className="font-medium">{formatUsd(inv.amountDue)}</Td>
                     <Td>{inv.dueDate.toISOString().slice(0, 10)}</Td>
@@ -88,7 +88,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                           {t("inv.overdue", { days: over })}
                         </Badge>
                       ) : (
-                        <span className="text-gray-400">—</span>
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </Td>
                     <Td>
@@ -96,9 +96,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                         {t(`invoiceStatus.${inv.status}` as DictKey)}
                       </Badge>
                     </Td>
-                    <Td className="text-xs text-gray-400">
+                    <Td className="text-xs text-muted-foreground">
                       {inv.hostedUrl ? (
-                        <a href={inv.hostedUrl} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+                        <a href={inv.hostedUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
                           {inv.stripeInvoiceId.slice(-10)}
                         </a>
                       ) : (
@@ -109,7 +109,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 );
               })}
               {rows.length === 0 && (
-                <tr><Td colSpan={6} className="text-gray-400">{t("inv.empty")}</Td></tr>
+                <tr><Td colSpan={6} className="text-muted-foreground">{t("inv.empty")}</Td></tr>
               )}
             </tbody>
           </Table>
@@ -118,3 +118,4 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     </div>
   );
 }
+

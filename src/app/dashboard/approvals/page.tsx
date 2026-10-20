@@ -36,7 +36,7 @@ export default async function ApprovalsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("ap.title")}</h1>
-        <p className="text-sm text-gray-500">{t("ap.sub", { awaiting, queued })}</p>
+        <p className="text-sm text-muted-foreground">{t("ap.sub", { awaiting, queued })}</p>
       </div>
 
       <Card>
@@ -56,10 +56,10 @@ export default async function ApprovalsPage() {
                   <tr key={ev.id}>
                     <Td>
                       <span className="font-medium">{cust.name ?? "—"}</span>
-                      <span className="block text-xs text-gray-400">{cust.email}</span>
+                      <span className="block text-xs text-muted-foreground">{cust.email}</span>
                     </Td>
-                    <Td className="text-gray-500">{formatUsd(inv.amountDue)}</Td>
-                    <Td className="text-xs text-gray-500">
+                    <Td className="text-muted-foreground">{formatUsd(inv.amountDue)}</Td>
+                    <Td className="text-xs text-muted-foreground">
                       {t("ap.ruleLabel", { category: t(`category.${rule.category}` as DictKey), offset: rule.offsetDays })}
                     </Td>
                     <Td><Badge variant={TONE_BADGE[rule.tone] ?? "muted"}>{t(`tone.${rule.tone}` as DictKey)}</Badge></Td>
@@ -85,7 +85,7 @@ export default async function ApprovalsPage() {
                 );
               })}
               {rows.length === 0 && (
-                <tr><Td colSpan={7} className="text-gray-400">{t("ap.empty")}</Td></tr>
+                <tr><Td colSpan={7} className="text-muted-foreground">{t("ap.empty")}</Td></tr>
               )}
             </tbody>
           </Table>
@@ -94,3 +94,4 @@ export default async function ApprovalsPage() {
     </div>
   );
 }
+

@@ -11,7 +11,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const lang = await getLang();
   return (
     <html lang={lang === "zh" ? "zh-CN" : "en"}>
-      <body className="bg-gray-50 text-gray-900 antialiased">{children}</body>
+      <body className="bg-background text-foreground antialiased">{children}</body>
     </html>
   );
 }
+

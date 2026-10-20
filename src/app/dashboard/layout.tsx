@@ -1,20 +1,20 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Zap, LayoutDashboard, FileText, CheckSquare, SlidersHorizontal, Settings, CreditCard, Mail } from "lucide-react";
 import { auth } from "@/auth";
 import { signOutAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
-import { Badge } from "@/components/ui";
 import { LanguageToggle } from "@/components/language-toggle";
+import { NavLink } from "@/components/nav-link";
 import { getLang, createT, type DictKey } from "@/i18n";
 
-const NAV: [string, DictKey][] = [
-  ["/dashboard", "nav.overview"],
-  ["/dashboard/invoices", "nav.invoices"],
-  ["/dashboard/approvals", "nav.approvals"],
-  ["/dashboard/rules", "nav.rules"],
-  ["/dashboard/settings", "nav.settings"],
-  ["/dashboard/billing", "nav.billing"],
-  ["/dashboard/outbox", "nav.outbox"],
+const NAV: [string, DictKey, React.ReactNode][] = [
+  ["/dashboard", "nav.overview", <LayoutDashboard key="i" />],
+  ["/dashboard/invoices", "nav.invoices", <FileText key="i" />],
+  ["/dashboard/approvals", "nav.approvals", <CheckSquare key="i" />],
+  ["/dashboard/rules", "nav.rules", <SlidersHorizontal key="i" />],
+  ["/dashboard/settings", "nav.settings", <Settings key="i" />],
+  ["/dashboard/billing", "nav.billing", <CreditCard key="i" />],
+  ["/dashboard/outbox", "nav.outbox", <Mail key="i" />],
 ];
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -25,27 +25,30 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const t = createT(lang);
   return (
     <div className="flex min-h-screen">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-gray-200 bg-white">
-        <div className="flex items-center gap-2 p-5">
-          <span className="text-base font-bold tracking-tight">{t("brand.name")}</span>
-          <Badge variant={mode === "live" ? "success" : "muted"}>{mode}</Badge>
+      <aside className="flex w-60 shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+        <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-700 text-white shadow-md [&_svg]:size-4"><Zap /></span>
+          <span className="text-base font-bold tracking-tight text-white">{t("brand.name")}</span>
+          <span className={`ml-auto rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+            mode === "live"
+              ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+              : "border-sidebar-border bg-white/5 text-sidebar-muted"
+          }`}>{mode}</span>
         </div>
         <nav className="flex-1 space-y-1 px-3">
-          {NAV.map(([href, key]) => (
-            <Link key={href} href={href} className="block rounded-md px-3 py-2 text-sm font-medium text-gray-600 hover:bg-indigo-50 hover:text-indigo-700">
-              {t(key)}
-            </Link>
+          {NAV.map(([href, key, icon]) => (
+            <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>
           ))}
         </nav>
-        <div className="border-t border-gray-200 p-4">
-          <LanguageToggle current={lang} />
-          <p className="mt-3 truncate text-xs text-gray-500">{session.user?.email}</p>
+        <div className="border-t border-sidebar-border p-4">
+          <LanguageToggle current={lang} variant="sidebar" />
+          <p className="mt-3 truncate text-xs text-sidebar-muted">{session.user?.email}</p>
           <form action={signOutAction} className="mt-2">
-            <button className="text-xs font-medium text-gray-500 hover:text-red-600">{t("common.signOut")}</button>
+            <button className="text-xs font-medium text-sidebar-muted transition-colors hover:text-red-400">{t("common.signOut")}</button>
           </form>
         </div>
       </aside>
-      <main className="flex-1 p-8">{children}</main>
+      <main className="min-w-0 flex-1 p-8">{children}</main>
     </div>
   );
 }

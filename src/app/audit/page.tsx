@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CheckCircle2, ArrowRight } from "lucide-react";
 import { runAuditAction } from "@/app/actions";
 import { getReadyDb } from "@/db";
 import { getDemoOrg } from "@/lib/audit";
@@ -15,23 +16,27 @@ export default async function AuditPage() {
   const t = createT(lang);
   return (
     <main className="relative mx-auto max-w-2xl px-6 py-16">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[30rem] bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,#e0e7ff,transparent_70%)]" />
       <div className="absolute right-6 top-6"><LanguageToggle current={lang} /></div>
-      <Link href="/" className="text-sm text-gray-500 hover:text-gray-700">{t("common.back")}</Link>
+      <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">{t("common.back")}</Link>
       <h1 className="mt-4 text-3xl font-bold tracking-tight">{t("audit.title")}</h1>
-      <p className="mt-3 text-gray-600">{t("audit.p")}</p>
-      <Card className="mt-8">
+      <p className="mt-3 text-muted-foreground">{t("audit.p")}</p>
+      <Card className="mt-8 shadow-sm">
         <CardHeader>
           <CardTitle>{t("audit.cardTitle")}</CardTitle>
           <CardDescription>{org ? t("audit.descReady") : t("audit.descInit")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form action={runAuditAction}>
-            <Button type="submit" size="lg" disabled={!org}>{t("audit.submit")}</Button>
+            <Button type="submit" size="lg" disabled={!org}>{t("audit.submit")}<ArrowRight /></Button>
           </form>
-          <ul className="mt-5 space-y-1.5 text-sm text-gray-600">
-            <li>{t("audit.b1")}</li>
-            <li>{t("audit.b2")}</li>
-            <li>{t("audit.b3")}</li>
+          <ul className="mt-5 space-y-2.5 text-sm text-muted-foreground">
+            {[t("audit.b1"), t("audit.b2"), t("audit.b3")].map((b) => (
+              <li key={b} className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+                <span>{b.replace(/^•\s*/, "")}</span>
+              </li>
+            ))}
           </ul>
         </CardContent>
       </Card>

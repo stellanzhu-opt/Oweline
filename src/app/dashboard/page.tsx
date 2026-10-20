@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { Wallet, AlertTriangle, Zap, TrendingUp } from "lucide-react";
 import { getReadyDb, db } from "@/db";
 import { invoices, customers, paymentFailures, dunningEvents, emailOutbox } from "@/db/schema";
 import { eq, sql, desc } from "drizzle-orm";
 import { daysBetween, formatUsd } from "@/lib/utils";
 import { getDemoOrg } from "@/lib/audit";
 import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction } from "@/app/actions";
-import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge, Table, Th, Td } from "@/components/ui";
+import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge, Table, Th, Td, PageHeader } from "@/components/ui";
 import { AgingChart } from "@/components/aging-chart";
 import { getLang, createT, type DictKey } from "@/i18n";
 
@@ -47,6 +48,8 @@ export default async function OverviewPage() {
   const resolved = failures.filter((f) => f.resolvedAt);
   const stripeAuto = resolved.filter((f) => f.resolution === "stripe_auto").length;
   const ourFlow = resolved.filter((f) => f.resolution === "our_flow").length;
+  const resolvedTotal = stripeAuto + ourFlow;
+  const autoPct = resolvedTotal > 0 ? Math.round((stripeAuto / resolvedTotal) * 100) : 0;
 
   const recent = await db
     .select({ ev: dunningEvents, inv: invoices, cust: customers })
@@ -60,34 +63,66 @@ export default async function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t("ov.title")}</h1>
-          <p className="text-sm text-gray-500">{t("ov.sub")}</p>
-        </div>
-        <div className="flex gap-2">
-          <form action={runReconcileAction}><Button variant="outline" size="sm" type="submit">{t("ov.syncNow")}</Button></form>
-          <form action={runDunningNowAction}><Button size="sm" type="submit">{t("ov.runCycle")}</Button></form>
-        </div>
-      </div>
+      <PageHeader
+        title={t("ov.title")}
+        sub={t("ov.sub")}
+        actions={
+          <>
+            <form action={runReconcileAction}><Button variant="outline" size="sm" type="submit">{t("ov.syncNow")}</Button></form>
+            <form action={runDunningNowAction}><Button size="sm" type="submit">{t("ov.runCycle")}</Button></form>
+          </>
+        }
+      />
 
+      {/* Row 1: KPI cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={t("ov.statOutstanding")} value={formatUsd(outstanding)} sub={t("ov.statOutstandingSub")} />
-        <StatCard label={t("ov.statOverdue")} value={formatUsd(overdue)} tone="text-red-600" sub={t("ov.statOverdueSub")} />
-        <StatCard label={t("ov.statAuto")} value={String(stripeAuto)} sub={t("ov.statAutoSub")} />
-        <StatCard label={t("ov.statOurs")} value={String(ourFlow)} tone="text-emerald-600" sub={t("ov.statOursSub")} />
+        <StatCard label={t("ov.statOutstanding")} value={formatUsd(outstanding)} sub={t("ov.statOutstandingSub")} icon={<Wallet />} />
+        <StatCard label={t("ov.statOverdue")} value={formatUsd(overdue)} tone="text-destructive" sub={t("ov.statOverdueSub")} icon={<AlertTriangle />} />
+        <StatCard label={t("ov.statAuto")} value={String(stripeAuto)} sub={t("ov.statAutoSub")} icon={<Zap />} />
+        <StatCard label={t("ov.statOurs")} value={String(ourFlow)} tone="text-success" sub={t("ov.statOursSub")} icon={<TrendingUp />} />
       </div>
 
-      <Card>
-        <CardHeader><CardTitle>{t("ov.agingTitle")}</CardTitle></CardHeader>
-        <CardContent><AgingChart data={buckets} tooltipLabel={t("ov.agingTooltip")} /></CardContent>
-      </Card>
+      {/* Row 2: aging chart (2/3) + recovery attribution (1/3) */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle>{t("ov.agingTitle")}</CardTitle></CardHeader>
+          <CardContent><AgingChart data={buckets} tooltipLabel={t("ov.agingTooltip")} /></CardContent>
+        </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
         <Card>
+          <CardHeader><CardTitle>{t("ov.attrTitle")}</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            {resolvedTotal > 0 ? (
+              <>
+                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div className="bg-chart-1" style={{ width: `${autoPct}%` }} />
+                  <div className="bg-success" style={{ width: `${100 - autoPct}%` }} />
+                </div>
+                <div className="space-y-2.5 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-muted-foreground"><span className="size-2 rounded-full bg-chart-1" />{t("ov.attrAuto")}</span>
+                    <span className="font-semibold text-foreground">{stripeAuto}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-muted-foreground"><span className="size-2 rounded-full bg-success" />{t("ov.attrOurs")}</span>
+                    <span className="font-semibold text-foreground">{ourFlow}</span>
+                  </div>
+                </div>
+                <p className="border-t border-border/60 pt-3 text-xs text-muted-foreground">{t("ov.attrResolved", { count: resolvedTotal })}</p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("ov.attrNone")}</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Row 3: recent activity (2/3) + developer controls (1/3) */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>{t("ov.recentTitle")}</CardTitle>
-            <Link href="/dashboard/approvals" className="text-xs font-medium text-indigo-600 hover:underline">{t("ov.viewQueue")}</Link>
+            <Link href="/dashboard/approvals" className="text-xs font-medium text-primary hover:underline">{t("ov.viewQueue")}</Link>
           </CardHeader>
           <CardContent>
             <Table>
@@ -97,10 +132,10 @@ export default async function OverviewPage() {
                   <tr key={r.ev.id}>
                     <Td>{r.cust.name}</Td>
                     <Td><Badge variant={STATUS_VARIANT[r.ev.status] ?? "muted"}>{t(`status.${r.ev.status}` as DictKey)}</Badge></Td>
-                    <Td className="text-right text-gray-500">{formatUsd(r.inv.amountDue)}</Td>
+                    <Td className="text-right text-muted-foreground">{formatUsd(r.inv.amountDue)}</Td>
                   </tr>
                 ))}
-                {recent.length === 0 && <tr><Td colSpan={3} className="text-gray-400">{t("ov.recentEmpty")}</Td></tr>}
+                {recent.length === 0 && <tr><Td colSpan={3} className="text-muted-foreground">{t("ov.recentEmpty")}</Td></tr>}
               </tbody>
             </Table>
           </CardContent>
@@ -109,15 +144,15 @@ export default async function OverviewPage() {
         <Card>
           <CardHeader>
             <CardTitle>{t("ov.devTitle")}</CardTitle>
-            <p className="text-xs text-gray-500">{t("ov.devSub")}</p>
+            <p className="text-xs text-muted-foreground">{t("ov.devSub")}</p>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <form action={simulateEventAction}><input type="hidden" name="kind" value="payment_failed" /><Button variant="outline" size="sm" type="submit">{t("ov.simFail")}</Button></form>
             <form action={simulateEventAction}><input type="hidden" name="kind" value="invoice_paid" /><Button variant="outline" size="sm" type="submit">{t("ov.simPaid")}</Button></form>
             <form action={simulateRecoveryAction}><Button variant="success" size="sm" type="submit">{t("ov.simRecovery")}</Button></form>
-            <p className="w-full pt-2 text-xs text-gray-400">
+            <p className="w-full border-t border-border/60 pt-3 text-xs text-muted-foreground">
               {t("ov.outboxCount", { count: outboxCount })}{" "}
-              <Link className="text-indigo-600 hover:underline" href="/dashboard/outbox">{t("ov.outboxOpen")}</Link>
+              <Link className="font-medium text-primary hover:underline" href="/dashboard/outbox">{t("ov.outboxOpen")}</Link>
             </p>
           </CardContent>
         </Card>

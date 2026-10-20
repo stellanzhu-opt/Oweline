@@ -15,7 +15,7 @@ const PLANS = [
     features: ["bl.f1a", "bl.f1b", "bl.f1c"] as const,
   },
   {
-    id: "growth", name: "Growth", price: "$79/mo", blurbKey: "bl.growthBlurb" as const,
+    id: "growth", name: "Growth", price: "$79/mo", blurbKey: "bl.growthBlurb" as const, recommended: true,
     features: ["bl.f2a", "bl.f2b", "bl.f2c", "bl.f2d"] as const,
   },
   {
@@ -38,7 +38,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("bl.title")}</h1>
-        <p className="text-sm text-gray-500">{t("bl.sub")}</p>
+        <p className="text-sm text-muted-foreground">{t("bl.sub")}</p>
       </div>
 
       {sp.success === "1" && (
@@ -47,7 +47,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         </div>
       )}
       {sp.canceled === "1" && (
-        <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">{t("bl.canceled")}</div>
+        <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">{t("bl.canceled")}</div>
       )}
       {sp.error === "missing_price_env" && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
@@ -69,20 +69,23 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <div className="grid gap-4 lg:grid-cols-3">
         {PLANS.map((p) => {
           const isCurrent = current?.plan === p.id && current?.status === "active";
+          const highlight = isCurrent || (!current && (p as { recommended?: boolean }).recommended);
           return (
-            <Card key={p.id} className={isCurrent ? "border-indigo-300 ring-2 ring-indigo-100" : ""}>
+            <Card key={p.id} className={highlight ? "border-primary/40 shadow-md ring-2 ring-primary/15" : ""}>
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle>{p.name}</CardTitle>
-                  {isCurrent && <Badge>{t("bl.current")}</Badge>}
+                  {isCurrent ? <Badge>{t("bl.current")}</Badge>
+                    : (p as { recommended?: boolean }).recommended ? <Badge variant="info">{t("bl.recommended")}</Badge>
+                    : null}
                 </div>
                 <p className="text-2xl font-bold">{p.price}</p>
                 <CardDescription>{t(p.blurbKey)}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                <ul className="space-y-1.5 text-sm text-gray-600">
+                <ul className="space-y-1.5 text-sm text-muted-foreground">
                   {p.features.map((f) => (
-                    <li key={f} className="flex gap-2"><span className="text-indigo-500">✓</span>{t(f)}</li>
+                    <li key={f} className="flex gap-2"><span className="text-primary">✓</span>{t(f)}</li>
                   ))}
                 </ul>
                 <form action={subscribeAction}>
@@ -99,3 +102,6 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     </div>
   );
 }
+
+
+

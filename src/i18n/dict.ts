@@ -236,6 +236,28 @@ export const en = {
   "ob.thPreview": "Preview",
   "ob.view": "View",
   "ob.empty": "Outbox is empty. Run a dunning cycle (Overview → Run dunning cycle) and approved/queued emails land here.",
+
+  // ── landing: how it works + CTA band ──
+  "landing.howTitle": "How it works",
+  "landing.step1t": "Connect Stripe (read-only)",
+  "landing.step1d": "One-click OAuth. We pull invoices and payment failures — we never touch your money.",
+  "landing.step2t": "We triage and draft",
+  "landing.step2d": "Every failure is classified and matched with the right follow-up sequence and tone.",
+  "landing.step3t": "You approve, money returns",
+  "landing.step3d": "Nothing sends without your OK. Watch recovered cash split between Stripe auto-retries and your follow-up.",
+  "landing.ctaBandTitle": "Ready to get paid faster?",
+  "landing.ctaBandSub": "Connect in 5 minutes. Run a free health check first — no card required.",
+  "landing.ctaBandBtn": "Start free health check",
+
+  // ── overview: attribution card ──
+  "ov.attrTitle": "Recovery attribution",
+  "ov.attrAuto": "Stripe auto-retries",
+  "ov.attrOurs": "Our follow-up",
+  "ov.attrNone": "No resolved failures yet",
+  "ov.attrResolved": "{count} resolved in total",
+
+  // ── billing: recommended plan ──
+  "bl.recommended": "Recommended",
 } as const;
 
 export type DictKey = keyof typeof en;
@@ -473,6 +495,29 @@ export const zh: Record<DictKey, string> = {
   "ob.thPreview": "预览",
   "ob.view": "查看",
   "ob.empty": "发件箱为空。运行催收周期（总览 → 运行催收周期）后，已批准/排队的邮件会出现在这里。",
+
+  // ── landing: how it works + CTA band ──
+  "landing.howTitle": "工作原理",
+  "landing.step1t": "连接 Stripe（只读）",
+  "landing.step1d": "一键 OAuth 授权。我们只拉取发票与失败付款数据 —— 绝不触碰你的资金。",
+  "landing.step2t": "自动分类并起草",
+  "landing.step2d": "每笔失败自动分类，匹配最合适的跟进节奏与语气。",
+  "landing.step3t": "你来审批，回款到账",
+  "landing.step3d": "未经你批准，任何邮件都不会发出。清楚看到 Stripe 自动重试与你的跟进各自挽回的金额。",
+  "landing.ctaBandTitle": "准备好更快回款了吗？",
+  "landing.ctaBandSub": "5 分钟完成连接。先做一次免费健康检查 —— 无需信用卡。",
+  "landing.ctaBandBtn": "开始免费健康检查",
+
+  // ── overview: attribution card ──
+  "ov.attrTitle": "挽回归因",
+  "ov.attrAuto": "Stripe 自动重试",
+  "ov.attrOurs": "我方跟进",
+  "ov.attrNone": "暂无已解决的失败记录",
+  "ov.attrResolved": "共解决 {count} 笔",
+
+  // ── billing: recommended plan ──
+  "bl.recommended": "推荐",
 };
 
 export const dict = { en, zh } as const;
+

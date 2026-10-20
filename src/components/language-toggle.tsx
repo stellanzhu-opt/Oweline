@@ -10,7 +10,11 @@ const OPTIONS = [
 ] as const;
 
 /** Language switcher: writes the `lang` cookie and refreshes server components. */
-export function LanguageToggle({ current, className }: { current: "en" | "zh"; className?: string }) {
+export function LanguageToggle({
+  current, className, variant = "default",
+}: {
+  current: "en" | "zh"; className?: string; variant?: "default" | "sidebar";
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -24,7 +28,11 @@ export function LanguageToggle({ current, className }: { current: "en" | "zh"; c
     <div
       role="group"
       aria-label="Language / 语言"
-      className={cn("inline-flex items-center rounded-lg border border-gray-200 bg-white p-0.5 text-xs", className)}
+      className={cn(
+        "inline-flex items-center rounded-lg border p-0.5 text-xs",
+        variant === "sidebar" ? "border-sidebar-border bg-white/5" : "border-border bg-card",
+        className
+      )}
     >
       {OPTIONS.map((o) => (
         <button
@@ -35,7 +43,13 @@ export function LanguageToggle({ current, className }: { current: "en" | "zh"; c
           onClick={() => choose(o.value)}
           className={cn(
             "rounded-md px-2.5 py-1 font-medium transition-colors disabled:opacity-50",
-            current === o.value ? "bg-indigo-600 text-white" : "text-gray-600 hover:text-gray-900"
+            current === o.value
+              ? variant === "sidebar"
+                ? "bg-sidebar-primary text-white"
+                : "bg-primary text-primary-foreground"
+              : variant === "sidebar"
+                ? "text-sidebar-foreground/70 hover:text-sidebar-foreground"
+                : "text-muted-foreground hover:text-foreground"
           )}
         >
           {o.label}

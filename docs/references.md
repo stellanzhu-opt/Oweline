@@ -21,3 +21,19 @@
 ## 检索时间
 
 2026-10-17（Phase 1 开发期间）。
+
+## 前端 UI 重设计参考（2026-10-20 追加）
+
+**参考仓库**：`JCodesMore/ai-website-cloner-template`
+
+**分析结论**：该仓库本质是「AI 网站克隆工作流模板」（观察目标站 → 复刻构建 → Playwright 截图对比迭代），并非 UI 案例库；但其技术底座是 2026 版 shadcn/ui 设计令牌体系，可直接借鉴的部分如下：
+
+| 借鉴模式 | 说明 | 本项目落点 |
+| --- | --- | --- |
+| CSS 变量语义令牌 | `background/foreground/card/primary/muted/accent/destructive/border/ring` 等语义变量 + `@theme inline` 映射，组件只用语义类不写字面颜色 | `src/app/globals.css`；`components/ui.tsx` 全部改为 `bg-card text-foreground` 等令牌类 |
+| `sidebar-*` / `chart-*` 令牌组 | 深色侧栏与图表专用色独立于主色调管理 | `globals.css` 中 `sidebar: #0b1023` 系列与 `chart-1/2/3`（靛蓝/琥珀/红，账龄语义三色） |
+| cva 按钮变体 | class-variance-authority 管理 default/outline/ghost/destructive 等变体 + `focus-visible` 光环 + `active:translate-y-px` 微交互 | `components/ui.tsx` Button/Badge 变体化（对外 API 不变） |
+| `.dark` 类切换模式 | 暗色令牌挂 `.dark` 选择器而非媒体查询，主题可控 | 本项目取反用：**单浅色主题**，删除 `@media (prefers-color-scheme: dark)`，`:root` 加 `color-scheme: light`，免疫 OS 深色模式（修复白字白底根因） |
+| 观察→构建→截图对比工作流 | 改动后 Playwright 截图目检对照检查单 | 本次重设计的验证流程（含系统深色模式回归截图） |
+
+**仅借鉴模式，未复制任何代码。**
