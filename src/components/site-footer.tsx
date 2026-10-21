@@ -1,0 +1,84 @@
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
+import { LanguageToggle } from "@/components/language-toggle";
+import { SITE_COPY } from "@/content/site";
+import type { Lang } from "@/i18n";
+
+export function SiteFooter({ lang }: { lang: Lang }) {
+  const copy = SITE_COPY[lang].footer;
+  const columns = [
+    {
+      title: copy.product,
+      links: [
+        ["/#features", copy.features],
+        ["/pricing", copy.pricing],
+        ["/audit", copy.audit],
+        ["/changelog", copy.changelog],
+      ],
+    },
+    {
+      title: copy.resources,
+      links: [
+        ["/docs", copy.docs],
+        ["/playbooks", copy.playbooks],
+        ["/integrations", copy.integrations],
+      ],
+    },
+    {
+      title: copy.company,
+      links: [
+        ["/#how-it-works", copy.about],
+        ["/#security", copy.security],
+        ["/partners", copy.partners],
+        ["mailto:hello@charget.app", copy.contact],
+      ],
+    },
+    {
+      title: copy.legal,
+      links: [
+        ["/privacy", copy.privacy],
+        ["/terms", copy.terms],
+        ["/dpa", copy.dpa],
+      ],
+    },
+  ] as const;
+
+  return (
+    <footer className="border-t border-border bg-background">
+      <div className="mx-auto w-full max-w-[1400px] px-5 py-14 md:px-8 md:py-20">
+        <div className="grid gap-10 lg:grid-cols-[1.7fr_repeat(4,1fr)]">
+          <div className="max-w-sm">
+            <BrandLogo />
+            <p className="mt-4 text-sm leading-6 text-muted-foreground">{copy.tagline}</p>
+            <p className="mt-5 rounded-full border border-border bg-card/60 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+              {copy.access}
+            </p>
+          </div>
+          {columns.map((column) => (
+            <div key={column.title}>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-foreground">{column.title}</p>
+              <ul className="mt-4 space-y-2.5">
+                {column.links.map(([href, label]) => (
+                  <li key={href}>
+                    <Link href={href} className="group inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
+                      {label}
+                      {href.startsWith("mailto") && <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" />}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="mt-12 flex flex-col gap-4 border-t border-border pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p>© 2026 ChargeRecover. {copy.rights}</p>
+          <div className="flex items-center gap-3">
+            <span>{copy.built}</span>
+            <LanguageToggle current={lang} />
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}

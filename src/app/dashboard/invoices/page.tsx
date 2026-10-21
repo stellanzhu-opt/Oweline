@@ -52,7 +52,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
             href={f.value ? `/dashboard/invoices?status=${f.value}` : "/dashboard/invoices"}
             className={`rounded-full border px-3 py-1 text-xs font-medium ${
               status === f.value || (!status && !f.value)
-                ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                ? "border-info/25 bg-info/10 text-info"
                 : "border-border bg-card text-muted-foreground hover:bg-muted"
             }`}
           >
@@ -123,4 +123,5 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     </div>
   );
 }
+
 

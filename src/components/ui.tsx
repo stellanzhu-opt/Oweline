@@ -4,27 +4,29 @@ import { cn } from "@/lib/utils";
 
 /* ── Button (cva variants; API unchanged) ─────────────────────────────── */
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium outline-none transition-all select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold outline-none transition-all duration-200 select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        outline: "border border-border bg-card text-foreground hover:bg-muted",
+        default: "bg-primary text-primary-foreground shadow-sm hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-md",
+        outline: "border border-border bg-card text-foreground hover:border-primary/30 hover:bg-muted",
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/70",
         ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
         destructive: "bg-destructive/10 text-destructive hover:bg-destructive/15",
         success: "bg-success text-success-foreground hover:bg-success/90",
+        hero: "bg-primary text-primary-foreground shadow-lg shadow-primary/20 hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-xl",
+        heroOutline: "border border-border bg-background/70 text-foreground shadow-sm backdrop-blur hover:-translate-y-0.5 hover:border-primary/30 hover:bg-card",
       },
       size: {
         default: "h-9 px-4 text-sm",
         sm: "h-8 px-3 text-xs",
         lg: "h-11 px-6 text-base",
+        xl: "h-14 px-8 text-base shadow-lg",
       },
     },
     defaultVariants: { variant: "default", size: "default" },
   }
 );
-
 export function Button({
   className, variant = "default", size = "default", ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>) {
@@ -33,7 +35,7 @@ export function Button({
 
 /* ── Card ─────────────────────────────────────────────────────────────── */
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-border bg-card text-card-foreground shadow-sm", className)} {...props} />;
+  return <div className={cn("rounded-2xl border border-border bg-card text-card-foreground shadow-sm", className)} {...props} />;
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
@@ -59,17 +61,18 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default: "border-transparent bg-secondary text-secondary-foreground",
-        success: "border-emerald-200 bg-emerald-50 text-emerald-700",
-        warning: "border-amber-200 bg-amber-50 text-amber-700",
-        danger: "border-red-200 bg-red-50 text-red-700",
+        success: "border-success/25 bg-success/10 text-success",
+        warning: "border-warning/25 bg-warning/10 text-warning",
+        danger: "border-destructive/25 bg-destructive/10 text-destructive",
         muted: "border-border bg-muted text-muted-foreground",
-        info: "border-sky-200 bg-sky-50 text-sky-700",
+        info: "border-info/25 bg-info/10 text-info",
+        softPrimary: "border-primary/20 bg-primary/10 text-primary",
+        outline: "border-border bg-transparent text-muted-foreground",
       },
     },
     defaultVariants: { variant: "default" },
   }
 );
-
 export function Badge({
   className, variant = "default", ...props
 }: React.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof badgeVariants>) {
@@ -146,3 +149,33 @@ export function PageHeader({
     </div>
   );
 }
+
+
+/* ── EmptyState / Skeleton ────────────────────────────────────────────── */
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  className,
+}: {
+  icon?: React.ReactNode;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/25 px-6 py-12 text-center", className)}>
+      {icon ? <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary [&_svg]:size-5">{icon}</div> : null}
+      <p className="font-semibold text-foreground">{title}</p>
+      {description ? <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">{description}</p> : null}
+      {action ? <div className="mt-5">{action}</div> : null}
+    </div>
+  );
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden className={cn("animate-pulse rounded-lg bg-muted", className)} />;
+}
+

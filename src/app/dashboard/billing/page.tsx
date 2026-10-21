@@ -63,16 +63,16 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       </div>
 
       {sp.error === "readonly" && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">{t("bl.errorReadonly")}</div>
+        <div className="rounded-lg border border-warning/25 bg-warning/10 p-4 text-sm text-warning">{t("bl.errorReadonly")}</div>
       )}
       {sp.success === "1" && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">{t("bl.success")}</div>
+        <div className="rounded-lg border border-success/25 bg-success/10 p-4 text-sm text-success">{t("bl.success")}</div>
       )}
       {sp.canceled === "1" && (
         <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground">{t("bl.canceled")}</div>
       )}
       {sp.error === "missing_price_env" && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">{t("bl.errorPrice")}</div>
+        <div className="rounded-lg border border-warning/25 bg-warning/10 p-4 text-sm text-warning">{t("bl.errorPrice")}</div>
       )}
 
       <Card>

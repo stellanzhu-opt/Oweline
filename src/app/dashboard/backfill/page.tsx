@@ -46,7 +46,7 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
         <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm text-primary">{t("bf.imported", { count: sp.imported })}</div>
       )}
       {sp.confirmed && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">{t("bf.confirmed", { count: sp.confirmed })}</div>
+        <div className="rounded-lg border border-success/25 bg-success/10 p-4 text-sm text-success">{t("bf.confirmed", { count: sp.confirmed })}</div>
       )}
 
       {rows.length === 0 ? (

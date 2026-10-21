@@ -41,7 +41,7 @@ export default async function OutboxPage() {
                     <details>
                       <summary className="cursor-pointer text-xs text-primary hover:underline">{t("ob.view")}</summary>
                       <div
-                        className="mt-2 max-h-96 w-[36rem] max-w-full overflow-y-auto rounded border border-border bg-card p-3 text-sm"
+                        className="mt-2 max-h-96 w-[36rem] max-w-full overflow-y-auto rounded border border-border bg-white p-3 text-sm"
                         dangerouslySetInnerHTML={{ __html: m.html }}
                       />
                     </details>

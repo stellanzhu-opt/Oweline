@@ -1,10 +1,12 @@
 @import "tailwindcss";
 
+/* Class-based dark mode (Tailwind v4): `.dark` wins over OS preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
- * ChargeRecover design tokens (2026 shadcn semantic-token pattern).
- * Single light theme: `color-scheme: light` makes the app immune to OS dark mode.
- * Every component must reference these semantic names — never raw palette colors
- * for paired bg/text — so colors can never drift apart.
+ * ChargeRecover design system v3
+ * Warm paper + Ember primary + Ink navy, with a full light/dark token set.
+ * Components must only use semantic tokens for paired background/text colors.
  */
 @theme inline {
   --color-background: var(--background);
@@ -26,7 +28,9 @@
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -45,54 +49,101 @@
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: calc(var(--radius) * 1.33);
+  --radius-2xl: calc(var(--radius) * 1.66);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 :root {
   color-scheme: light;
 
-  --background: #f6f7f9;
-  --foreground: #111827;
-  --card: #ffffff;
-  --card-foreground: #111827;
-  --popover: #ffffff;
-  --popover-foreground: #111827;
-  --primary: #4f46e5;
-  --primary-foreground: #ffffff;
-  --secondary: #eef2ff;
-  --secondary-foreground: #3730a3;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --accent: #eef2ff;
-  --accent-foreground: #3730a3;
-  --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-  --success: #059669;
-  --success-foreground: #ffffff;
-  --warning: #d97706;
-  --info: #0284c7;
-  --border: #e5e7eb;
-  --input: #d1d5db;
-  --ring: #4f46e5;
-  --radius: 0.625rem;
+  --background: hsl(36 33% 96%);
+  --foreground: hsl(222 30% 12%);
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(222 30% 12%);
+  --popover: hsl(0 0% 100%);
+  --popover-foreground: hsl(222 30% 12%);
+  --primary: hsl(14 76% 43%);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(14 60% 94%);
+  --secondary-foreground: hsl(14 65% 35%);
+  --muted: hsl(36 24% 92%);
+  --muted-foreground: hsl(220 12% 42%);
+  --accent: hsl(224 64% 95%);
+  --accent-foreground: hsl(224 60% 35%);
+  --destructive: hsl(0 70% 48%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --success: hsl(152 55% 34%);
+  --success-foreground: hsl(0 0% 100%);
+  --warning: hsl(32 85% 34%);
+  --warning-foreground: hsl(0 0% 100%);
+  --info: hsl(224 64% 52%);
+  --info-foreground: hsl(0 0% 100%);
+  --border: hsl(34 20% 85%);
+  --input: hsl(34 18% 78%);
+  --ring: hsl(14 72% 50%);
+  --radius: 0.75rem;
 
-  /* dark dashboard sidebar */
-  --sidebar: #0b1023;
-  --sidebar-foreground: #cbd5e1;
-  --sidebar-muted: #94a3b8;
-  --sidebar-primary: #6366f1;
-  --sidebar-primary-foreground: #e0e7ff;
-  --sidebar-accent: rgb(255 255 255 / 0.06);
-  --sidebar-active: rgb(99 102 241 / 0.16);
-  --sidebar-border: rgb(255 255 255 / 0.08);
-  --sidebar-ring: #818cf8;
+  /* dark dashboard sidebar (same family as the marketing ink) */
+  --sidebar: hsl(222 47% 9%);
+  --sidebar-foreground: hsl(210 25% 82%);
+  --sidebar-muted: hsl(217 15% 62%);
+  --sidebar-primary: hsl(14 72% 55%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(0 0% 100% / 0.06);
+  --sidebar-active: hsl(14 72% 50% / 0.18);
+  --sidebar-border: hsl(0 0% 100% / 0.09);
+  --sidebar-ring: hsl(14 72% 60%);
 
-  /* aging chart severity colors (0–30d / 31–60d / 61+d) */
-  --chart-1: #4f46e5;
-  --chart-2: #f59e0b;
-  --chart-3: #ef4444;
+  /* aging severity: 0–30 indigo / 31–60 amber / 61+ red */
+  --chart-1: hsl(224 64% 52%);
+  --chart-2: hsl(36 92% 48%);
+  --chart-3: hsl(0 72% 52%);
+}
 
+.dark {
+  color-scheme: dark;
+
+  --background: hsl(222 30% 8%);
+  --foreground: hsl(36 25% 93%);
+  --card: hsl(222 25% 12%);
+  --card-foreground: hsl(36 25% 95%);
+  --popover: hsl(222 25% 12%);
+  --popover-foreground: hsl(36 25% 95%);
+  --primary: hsl(14 75% 57%);
+  --primary-foreground: hsl(15 45% 8%);
+  --secondary: hsl(14 30% 20%);
+  --secondary-foreground: hsl(14 70% 82%);
+  --muted: hsl(222 20% 17%);
+  --muted-foreground: hsl(218 12% 66%);
+  --accent: hsl(222 22% 18%);
+  --accent-foreground: hsl(224 70% 84%);
+  --destructive: hsl(0 72% 62%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --success: hsl(152 50% 50%);
+  --success-foreground: hsl(152 60% 10%);
+  --warning: hsl(36 90% 58%);
+  --warning-foreground: hsl(36 90% 10%);
+  --info: hsl(224 70% 66%);
+  --info-foreground: hsl(224 60% 10%);
+  --border: hsl(222 16% 22%);
+  --input: hsl(222 16% 27%);
+  --ring: hsl(14 75% 57%);
+
+  --sidebar: hsl(222 45% 6%);
+  --sidebar-foreground: hsl(210 22% 82%);
+  --sidebar-muted: hsl(217 14% 62%);
+  --sidebar-primary: hsl(14 75% 57%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(0 0% 100% / 0.07);
+  --sidebar-active: hsl(14 75% 57% / 0.2);
+  --sidebar-border: hsl(0 0% 100% / 0.1);
+  --sidebar-ring: hsl(14 75% 62%);
+
+  --chart-1: hsl(224 72% 66%);
+  --chart-2: hsl(36 92% 58%);
+  --chart-3: hsl(0 72% 64%);
 }
 
 @layer base {
@@ -101,9 +152,80 @@
   }
   html {
     font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
   }
   body {
     @apply bg-background text-foreground antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 24%, transparent);
   }
 }
 
+@layer utilities {
+  .section-y {
+    @apply py-16 md:py-20 lg:py-28;
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+  .text-pretty {
+    text-wrap: pretty;
+  }
+  .hero-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--foreground) 6%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--foreground) 6%, transparent) 1px, transparent 1px);
+    background-size: 60px 60px;
+  }
+  .mask-fade-top {
+    mask-image: radial-gradient(ellipse 75% 65% at 50% 0%, black 35%, transparent 100%);
+  }
+  .mask-fade-both {
+    mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes marquee-left {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes marquee-right {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+@keyframes orb-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.35; }
+  50% { transform: scale(1.18); opacity: 0.55; }
+}
+@keyframes fade-slide-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-marquee-left { animation: marquee-left 70s linear infinite; }
+.animate-marquee-right { animation: marquee-right 78s linear infinite; }
+.animate-orb { animation: orb-breathe 8s ease-in-out infinite; }
+.animate-fade-slide { animation: fade-slide-in 0.35s ease-out both; }
+.marquee-paused:hover .animate-marquee-left,
+.marquee-paused:hover .animate-marquee-right { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .animate-marquee-left,
+  .animate-marquee-right,
+  .animate-orb,
+  .animate-fade-slide {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

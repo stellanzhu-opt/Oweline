@@ -59,7 +59,7 @@ export function buildDunningEmail(input: DunningEmailInput): { subject: string; 
   const link = escapeHtml(input.hostedUrl ?? "#");
 
   const html = `
-<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#111">
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#111;background:#ffffff;padding:24px;border-radius:12px">
   <h2 style="margin:0 0 12px">${brand}</h2>
   <p>Hi ${name},</p>
   <p>${input.category === "hard" ? "We were unable to process your saved payment method and want to make sure this is easy to fix." : TONE_OPENING[input.tone]}</p>
@@ -74,8 +74,8 @@ export function buildDunningEmail(input: DunningEmailInput): { subject: string; 
   </p>
   <p style="color:#555;font-size:13px">If you have already paid or arranged payment, please disregard this message — or reply directly and it will reach ${brand} immediately.</p>
   <hr style="border:none;border-top:1px solid #eee;margin:24px 0" />
-  <p style="color:#999;font-size:12px">This reminder was sent on behalf of ${brand} via ChargeRecover.
-  <a href="${input.unsubscribeUrl}" style="color:#999">Unsubscribe from payment reminders</a>.</p>
+  <p style="color:#6b7280;font-size:12px">This reminder was sent on behalf of ${brand} via ChargeRecover.
+  <a href="${input.unsubscribeUrl}" style="color:#6b7280">Unsubscribe from payment reminders</a>.</p>
 </div>`.trim();
 
   return { subject, html };
