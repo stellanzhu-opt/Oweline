@@ -1,9 +1,11 @@
+import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getReadyDb, db } from "@/db";
 import { plansBilling } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { subscribeAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
+import { trialDaysLeft } from "@/lib/plans/plan";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
 
@@ -47,7 +49,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const lang = await getLang();
   const t = createT(lang);
   const session = await auth();
-  const userId = session!.user!.id!;
+  if (!session?.user) redirect("/login");
+  const userId = session.user.id!;
   const [current] = await db.select().from(plansBilling).where(eq(plansBilling.userId, userId)).limit(1);
   const mode = getStripeMode();
 
@@ -79,7 +82,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
             {current?.plan && !["free", "trial", "read_only"].includes(current.plan)
               ? t("bl.currentOn", { plan: current.plan, date: current.currentPeriodEnd ? new Date(current.currentPeriodEnd).toLocaleDateString() : "—" })
               : current?.plan === "trial"
-                ? t("dash.trialBanner", { days: 14 })
+                ? t("dash.trialBanner", { days: trialDaysLeft(current.trialEndsAt) ?? 0 })
                 : t("bl.currentNone")}
           </CardDescription>
         </CardHeader>

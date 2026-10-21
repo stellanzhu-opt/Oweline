@@ -1,6 +1,8 @@
+import { redirect } from "next/navigation";
 import { getReadyDb, db } from "@/db";
 import { dunningRules, dunningEvents, invoices, paymentFailures } from "@/db/schema";
 import { eq, asc, and, inArray } from "drizzle-orm";
+import { getSessionOrg } from "@/lib/org";
 import { FileWarning, RefreshCw, CalendarX, Ban } from "lucide-react";
 import { saveRulesAction, toggleAutoApproveAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Select, Input, Label, Badge } from "@/components/ui";
@@ -26,7 +28,9 @@ export default async function RulesPage() {
   await getReadyDb();
   const lang = await getLang();
   const t = createT(lang);
-  const rules = await db.select().from(dunningRules).orderBy(asc(dunningRules.category), asc(dunningRules.offsetDays));
+  const so = await getSessionOrg();
+  if (!so) redirect("/login");
+  const rules = await db.select().from(dunningRules).where(eq(dunningRules.orgId, so.org.id)).orderBy(asc(dunningRules.category), asc(dunningRules.offsetDays));
 
   const byCategory = new Map<string, typeof rules>();
   for (const r of rules) {

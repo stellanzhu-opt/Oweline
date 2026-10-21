@@ -1,4 +1,5 @@
 import { getReadyDb, db } from "@/db";
+import { auth } from "@/auth";
 import { orgs, stripeConnections } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { saveOrgAction, simulateConnectAction, disconnectAction, saveNotificationAction, runBackfillAction } from "@/app/actions";
@@ -12,7 +13,10 @@ export default async function SettingsPage() {
   await getReadyDb();
   const lang = await getLang();
   const t = createT(lang);
-  const [org] = await db.select().from(orgs).limit(1);
+  const session = await auth();
+  const [org] = session
+    ? await db.select().from(orgs).where(eq(orgs.ownerUserId, session.user!.id!)).limit(1)
+    : [];
   const [conn] = org
     ? await db.select().from(stripeConnections).where(eq(stripeConnections.orgId, org.id)).limit(1)
     : [undefined];

@@ -31,10 +31,10 @@ export const en = {
 
   // ── login ──
   "login.title": "Sign in to ChargeRecover",
-  "login.desc": "Local review build — use the pre-filled demo account.",
+  "login.desc": "Sign in with your account, or use the one-click demo.",
   "login.email": "Email",
   "login.password": "Password",
-  "login.submit": "Sign in with demo account",
+  "login.submit": "Sign in",
   "login.note": "Magic-link login ships with the live integration.",
 
   // ── audit ──
@@ -344,6 +344,21 @@ export const en = {
   // ── v1.2: approval anti-pileup ──
   "ap.batchAll": "Approve all {tone} ({count})",
   "ap.batchHint": "Behind on approvals? Batch-approve by tone — pause checks still run per invoice.",
+
+  // ── debug pass: real login, audit errors, unsubscribe confirmation ──
+  "login.demoBtn": "One-click demo login",
+  "login.errorCredentials": "Invalid email or password.",
+  "audit.liveBtn": "Use your own Stripe data (read-only)",
+  "audit.liveNote": "Live mode: connects your Stripe account read-only, no signup. The demo option uses built-in sample data.",
+  "audit.error.oauth_unavailable": "Stripe connection is only available in live mode.",
+  "audit.error.oauth_state": "Secure session expired. Please try again.",
+  "audit.error.oauth_failed": "Stripe authorization failed. Please try again.",
+  "unsub.invalid": "Invalid or expired unsubscribe link.",
+  "unsub.confirmTitle": "Confirm unsubscribe",
+  "unsub.confirmBody": "Stop payment reminders to {email} for this account?",
+  "unsub.confirmBtn": "Unsubscribe",
+  "unsub.doneTitle": "You're unsubscribed",
+  "unsub.doneBody": "{email} will no longer receive payment reminders for this account.",
 } as const;
 
 export type DictKey = keyof typeof en;
@@ -376,10 +391,10 @@ export const zh: Record<DictKey, string> = {
 
   // ── login ──
   "login.title": "登录 ChargeRecover",
-  "login.desc": "本地审核版 — 使用预填的演示账号即可。",
+  "login.desc": "使用你的账号登录，或一键体验 Demo。",
   "login.email": "邮箱",
   "login.password": "密码",
-  "login.submit": "使用演示账号登录",
+  "login.submit": "登录",
   "login.note": "魔法链接登录将随线上集成一同上线。",
 
   // ── audit ──
@@ -689,6 +704,21 @@ export const zh: Record<DictKey, string> = {
   // ── v1.2：审批防堆积 ──
   "ap.batchAll": "批量批准 {tone}（{count} 条）",
   "ap.batchHint": "审批堆积了？按语气批量批准——每张发票仍会逐条执行暂停判定。",
+
+  // ── debug pass：真实登录、审计错误、退订确认 ──
+  "login.demoBtn": "一键登录 Demo 账号",
+  "login.errorCredentials": "邮箱或密码不正确。",
+  "audit.liveBtn": "使用你自己的 Stripe 数据（只读）",
+  "audit.liveNote": "Live 模式：以只读方式连接你的 Stripe 账号，无需注册。Demo 选项使用内置示例数据。",
+  "audit.error.oauth_unavailable": "Stripe 连接仅在 live 模式下可用。",
+  "audit.error.oauth_state": "安全会话已过期，请重试。",
+  "audit.error.oauth_failed": "Stripe 授权失败，请重试。",
+  "unsub.invalid": "退订链接无效或已过期。",
+  "unsub.confirmTitle": "确认退订",
+  "unsub.confirmBody": "确认停止向 {email} 发送该账户的付款提醒？",
+  "unsub.confirmBtn": "确认退订",
+  "unsub.doneTitle": "已退订",
+  "unsub.doneBody": "{email} 将不再收到该账户的付款提醒。",
 };
 
 export const dict = { en, zh } as const;

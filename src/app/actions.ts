@@ -10,15 +10,32 @@ import { getProvider, getStripeMode } from "@/lib/stripe/provider";
 import { simulateConnect, simulateDisconnect, buildSimulatedEvent } from "@/lib/stripe/mock";
 import { handleStripeEvent } from "@/lib/stripe/events";
 import { runDunningCycle, approveAndSend, skipEvent } from "@/lib/dunning/engine";
-import { runHealthCheck } from "@/lib/audit";
+import { runHealthCheck, getDemoOrg } from "@/lib/audit";
 import { hashPassword } from "@/lib/crypto";
-import { requireOrg } from "@/lib/org";
+import { requireOrg, getSessionOrg, isEventOwnedByOrg, isInvoiceOwnedByOrg } from "@/lib/org";
 import { getUserTier, isReadOnly, newTrialRow } from "@/lib/plans/plan";
 import { ensureDefaultRules } from "@/lib/dunning/rules";
 
 export async function signInDemoAction() {
   await getReadyDb();
   await signIn("credentials", { email: DEMO_EMAIL, password: DEMO_PASSWORD, redirectTo: "/dashboard" });
+}
+
+/** Real-account login: the editable form posts here (demo button stays below). */
+export async function signInCredentialsAction(formData: FormData) {
+  await getReadyDb();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const password = String(formData.get("password") ?? "");
+  let dest = "/login?error=credentials";
+  if (email && password) {
+    try {
+      const res = await signIn("credentials", { email, password, redirect: false, redirectTo: "/dashboard" });
+      dest = typeof res === "string" && res ? res : "/dashboard";
+    } catch {
+      dest = "/login?error=credentials";
+    }
+  }
+  redirect(dest);
 }
 
 export async function signUpAction(formData: FormData) {
@@ -47,6 +64,7 @@ export async function signUpAction(formData: FormData) {
     })
     .returning({ id: orgs.id });
   await db.insert(plansBilling).values({ userId: user.id, ...newTrialRow() });
+  await db.insert(stripeConnections).values({ orgId: org.id, status: "disconnected" });
   await ensureDefaultRules(org.id);
   await signIn("credentials", { email, password, redirectTo: "/dashboard" });
 }
@@ -85,9 +103,9 @@ export async function runReconcileAction() {
 }
 
 export async function simulateEventAction(formData: FormData) {
-  await requireOrg();
+  const { org } = await requireOrg();
   const kind = (formData.get("kind") as "payment_failed" | "invoice_paid") ?? "payment_failed";
-  const event = await buildSimulatedEvent(kind);
+  const event = await buildSimulatedEvent(kind, org.id);
   if (event) await handleStripeEvent(event);
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/invoices");
@@ -103,8 +121,9 @@ export async function runDunningNowAction() {
 }
 
 export async function approveEventAction(formData: FormData) {
-  await requireWritableOrg();
+  const org = await requireWritableOrg();
   const id = formData.get("eventId") as string;
+  if (!id || !(await isEventOwnedByOrg(id, org.id))) return;
   await approveAndSend(id);
   revalidatePath("/dashboard/approvals");
   revalidatePath("/dashboard/outbox");
@@ -112,14 +131,14 @@ export async function approveEventAction(formData: FormData) {
 
 /** Batch-approve every awaiting event of one tone (anti-pileup; pause checks still run per event). */
 export async function batchApproveAction(formData: FormData) {
-  await requireWritableOrg();
+  const org = await requireWritableOrg();
   const tone = String(formData.get("tone") ?? "");
   if (!tone) return;
   const rows = await db
     .select({ id: dunningEvents.id })
     .from(dunningEvents)
     .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
-    .where(and(eq(dunningRules.tone, tone), eq(dunningEvents.status, "awaiting_approval")))
+    .where(and(eq(dunningRules.orgId, org.id), eq(dunningRules.tone, tone), eq(dunningEvents.status, "awaiting_approval")))
     .limit(200);
   for (const r of rows) await approveAndSend(r.id);
   revalidatePath("/dashboard/approvals");
@@ -127,8 +146,9 @@ export async function batchApproveAction(formData: FormData) {
 }
 
 export async function skipEventAction(formData: FormData) {
-  await requireWritableOrg();
+  const org = await requireWritableOrg();
   const id = formData.get("eventId") as string;
+  if (!id || !(await isEventOwnedByOrg(id, org.id))) return;
   await skipEvent(id);
   revalidatePath("/dashboard/approvals");
 }
@@ -154,8 +174,9 @@ export async function saveRulesAction(formData: FormData) {
 }
 
 export async function holdEventAction(formData: FormData) {
-  await requireWritableOrg();
+  const org = await requireWritableOrg();
   const eventId = String(formData.get("eventId") ?? "");
+  if (!eventId || !(await isEventOwnedByOrg(eventId, org.id))) return;
   const [ev] = await db.select().from(dunningEvents).where(eq(dunningEvents.id, eventId)).limit(1);
   if (!ev) return;
   await db.update(invoices).set({ promisedPaymentDate: new Date(Date.now() + 7 * 86_400_000) }).where(eq(invoices.id, ev.invoiceId));
@@ -190,15 +211,21 @@ export async function saveOrgAction(formData: FormData) {
 
 export async function runAuditAction() {
   await getReadyDb();
-  const { org } = await requireOrg();
-  const token = await runHealthCheck(org.id);
+  // Public health check: signed-in users audit their own org; anonymous
+  // visitors audit the built-in demo dataset (no login wall on a public page).
+  const so = await getSessionOrg();
+  const orgId = so?.org.id ?? (await getDemoOrg())?.id;
+  if (!orgId) redirect("/audit");
+  const token = await runHealthCheck(orgId);
   redirect(`/audit/report/${token}`);
 }
 
 export async function subscribeAction(formData: FormData) {
   const session = await auth();
   if (!session) redirect("/login");
-  const plan = String(formData.get("plan") ?? "starter");
+  const plan = String(formData.get("plan") ?? "");
+  // Reject tampered plan values (an unknown plan would resolve to read-only).
+  if (!["starter", "growth", "scale"].includes(plan)) return;
   if (getStripeMode() === "live") {
     const priceEnv: Record<string, string | undefined> = {
       starter: "STRIPE_PRICE_STARTER",
@@ -348,17 +375,22 @@ export async function confirmBackfillAction(formData: FormData) {
 
 /** Log a phone-call outcome from the call list; a promised date auto-pauses emails. */
 export async function callOutcomeAction(formData: FormData) {
-  await requireWritableOrg();
+  const org = await requireWritableOrg();
   const invoiceId = String(formData.get("invoiceId") ?? "");
   const outcome = String(formData.get("outcome") ?? "");
   const promisedRaw = String(formData.get("promisedDate") ?? "");
   const note = String(formData.get("note") ?? "").trim();
   if (!invoiceId || !["connected", "promised", "no_answer"].includes(outcome)) return;
+  if (!(await isInvoiceOwnedByOrg(invoiceId, org.id))) return;
   const promisedDate = outcome === "promised" && promisedRaw ? new Date(promisedRaw) : null;
   await db.insert(callOutcomes).values({ invoiceId, outcome, promisedDate, note: note || null });
   if (promisedDate) {
     await db.update(invoices).set({ promisedPaymentDate: promisedDate }).where(eq(invoices.id, invoiceId));
-    await db.update(dunningEvents).set({ status: "paused" }).where(and(eq(dunningEvents.invoiceId, invoiceId), inArray(dunningEvents.status, ["awaiting_approval", "pending"])));
+    // Only a FUTURE promise pauses emails; a past date is recorded but must not
+    // strand events in a permanently paused state (engine resume channel agrees).
+    if (promisedDate.getTime() > Date.now()) {
+      await db.update(dunningEvents).set({ status: "paused" }).where(and(eq(dunningEvents.invoiceId, invoiceId), inArray(dunningEvents.status, ["awaiting_approval", "pending"])));
+    }
   }
   revalidatePath("/dashboard");
 }

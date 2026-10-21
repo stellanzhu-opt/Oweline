@@ -22,7 +22,10 @@ export async function GET(req: NextRequest) {
     const { accountId, accessToken, scope } = await exchangeCode(code);
     const [ghost] = await db.insert(users).values({ email: `audit-${Date.now()}-${Math.floor(Math.random() * 1e6)}@anonymous.local`, name: "Health check visitor" }).returning({ id: users.id });
     const [org] = await db.insert(orgs).values({ ownerUserId: ghost!.id, name: "Health check", brandName: "Your business", replyToEmail: "audit@anonymous.local" }).returning({ id: orgs.id });
-    await db.insert(stripeConnections).values({ orgId: org!.id, status: "active", stripeAccountId: accountId, accessTokenEncrypted: encrypt(accessToken), scope: scope || "read_only" });
+    const [conn] = await db.insert(stripeConnections).values({ orgId: org!.id, status: "active", stripeAccountId: accountId, accessTokenEncrypted: encrypt(accessToken), scope: scope || "read_only" }).returning({ id: stripeConnections.id });
+    // Sync open invoices first, otherwise the health report computes over an empty dataset.
+    const { liveProvider } = await import("@/lib/stripe/live");
+    await liveProvider.reconcile(conn!.id);
     const token = await runHealthCheck(org!.id);
     const res = NextResponse.redirect(new URL(`/audit/report/${token}`, req.url));
     res.cookies.delete("audit_oauth_state");

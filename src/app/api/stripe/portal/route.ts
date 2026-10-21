@@ -1,23 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getStripeMode } from "@/lib/stripe/provider";
+import { db } from "@/db";
+import { plansBilling } from "@/db/schema";
+import { eq } from "drizzle-orm";
 
 export async function POST(req: NextRequest) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (getStripeMode() === "live") {
     const { getStripe } = await import("@/lib/stripe/live");
-    const db = (await import("@/db")).db;
-    const { sql } = await import("drizzle-orm");
-    const res = await db.execute(sql`select stripe_customer_id from plans_billing where user_id = ${session.user!.id} limit 1`);
-    const [conn] = res.rows as { stripe_customer_id: string | null }[];
-    if (!conn?.stripe_customer_id) return NextResponse.json({ error: "no stripe customer" }, { status: 400 });
-    const portal = await getStripe().billingPortal.sessions.create({
-      customer: conn.stripe_customer_id,
+    // plans_billing stores the SUBSCRIPTION id; resolve its customer on the fly
+    // (there is no stripe_customer_id column — querying one 500s the route).
+    const [row] = await db
+      .select({ stripeSubscriptionId: plansBilling.stripeSubscriptionId })
+      .from(plansBilling)
+      .where(eq(plansBilling.userId, session.user!.id!))
+      .limit(1);
+    if (!row?.stripeSubscriptionId) return NextResponse.json({ error: "no subscription" }, { status: 400 });
+    const stripe = getStripe();
+    const sub = await stripe.subscriptions.retrieve(row.stripeSubscriptionId);
+    const customer = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+    const portal = await stripe.billingPortal.sessions.create({
+      customer,
       return_url: process.env.NEXT_PUBLIC_APP_URL + "/dashboard/billing",
     });
     return NextResponse.json({ url: portal.url });
   }
   return NextResponse.json({ url: null, mock: true });
 }
-

@@ -2,7 +2,7 @@ import type { PgliteDatabase } from "drizzle-orm/pglite";
 import type { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import path from "node:path";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as schema from "./schema";
 
 export const DEMO_USER_ID = "00000000-0000-4000-8000-000000000001";
@@ -22,6 +22,25 @@ async function prepare(db: DB) {
   await ensureSchema(db);
   await runIncrementalMigrations(db);
   await seedDemoData(db);
+  await ensureDemoPlanRow(db);
+}
+
+/**
+ * The demo account must never resolve to the read-only tier (it powers the
+ * local review build). Idempotent: runs on every boot and repairs existing DBs
+ * that predate the plan state machine.
+ */
+async function ensureDemoPlanRow(db: DB) {
+  const [row] = await db
+    .select({ id: schema.plansBilling.id })
+    .from(schema.plansBilling)
+    .where(eq(schema.plansBilling.userId, DEMO_USER_ID))
+    .limit(1);
+  if (row) return;
+  await db
+    .insert(schema.plansBilling)
+    .values({ userId: DEMO_USER_ID, plan: "free", status: "active" })
+    .onConflictDoNothing();
 }
 
 /** Idempotent incremental migrations for existing databases (phase C onward). */

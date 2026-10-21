@@ -20,10 +20,15 @@ export async function GET(req: NextRequest) {
   const { accountId, accessToken, scope } = await exchangeCode(code);
   const [org] = await db.select().from(orgs).where(eq(orgs.ownerUserId, session.user!.id!)).limit(1);
   if (org) {
-    await db
-      .update(stripeConnections)
-      .set({ status: "active", stripeAccountId: accountId, accessTokenEncrypted: encrypt(accessToken), scope })
-      .where(eq(stripeConnections.orgId, org.id));
+    // Upsert: signup orgs get a disconnected row at registration, but never
+    // silently update 0 rows if it is missing.
+    const values = { status: "active", stripeAccountId: accountId, accessTokenEncrypted: encrypt(accessToken), scope };
+    const [existing] = await db.select({ id: stripeConnections.id }).from(stripeConnections).where(eq(stripeConnections.orgId, org.id)).limit(1);
+    if (existing) {
+      await db.update(stripeConnections).set(values).where(eq(stripeConnections.id, existing.id));
+    } else {
+      await db.insert(stripeConnections).values({ orgId: org.id, ...values });
+    }
   }
   return NextResponse.redirect(new URL("/dashboard/settings?connected=1", req.url));
 }

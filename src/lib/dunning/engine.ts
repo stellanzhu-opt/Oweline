@@ -62,6 +62,36 @@ export function dueOffsets(
   return offsets.filter((o) => daysOver >= o.offsetDays).map(({ ruleId, requireApproval }) => ({ ruleId, requireApproval }));
 }
 
+/** Shared pause evaluation: suppression list + 24h frequency cap + promise/dispute state. */
+async function pauseVerdictFor(
+  orgId: string,
+  invoice: { status: string; disputeOpen: boolean; promisedPaymentDate: Date | null; customerId: string },
+  customerEmail: string,
+): Promise<"send" | "paused" | "skipped"> {
+  const suppressed = await db
+    .select({ id: suppressionList.id })
+    .from(suppressionList)
+    .where(and(eq(suppressionList.orgId, orgId), eq(suppressionList.email, customerEmail)))
+    .limit(1);
+  const cutoff = new Date(Date.now() - 24 * 3600_000);
+  const [{ count } = { count: 0 }] = await db
+    .select({ count: sql<number>`cast(count(*) as int)` })
+    .from(dunningEvents)
+    .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
+    .where(and(
+      eq(dunningEvents.status, "sent"),
+      gte(dunningEvents.sentAt, cutoff),
+      eq(invoices.customerId, invoice.customerId),
+    ));
+  return evaluatePause({
+    invoiceStatus: invoice.status,
+    disputeOpen: invoice.disputeOpen,
+    suppressed: suppressed.length > 0,
+    sendsLast24h: count,
+    promisedPaymentDate: invoice.promisedPaymentDate ?? null,
+  });
+}
+
 async function sendEvent(eventId: string): Promise<"sent" | "paused" | "skipped"> {
   const [row] = await db
     .select({
@@ -80,29 +110,7 @@ async function sendEvent(eventId: string): Promise<"sent" | "paused" | "skipped"
     .limit(1);
   if (!row) return "paused";
 
-  const suppressed = await db
-    .select({ id: suppressionList.id })
-    .from(suppressionList)
-    .where(and(eq(suppressionList.orgId, row.org.id), eq(suppressionList.email, row.customer.email)))
-    .limit(1);
-  const cutoff = new Date(Date.now() - 24 * 3600_000);
-  const [{ count } = { count: 0 }] = await db
-    .select({ count: sql<number>`cast(count(*) as int)` })
-    .from(dunningEvents)
-    .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
-    .where(and(
-      eq(dunningEvents.status, "sent"),
-      gte(dunningEvents.sentAt, cutoff),
-      eq(invoices.customerId, row.invoice.customerId),
-    ));
-
-  const verdict = evaluatePause({
-    invoiceStatus: row.invoice.status,
-    disputeOpen: row.invoice.disputeOpen,
-    suppressed: suppressed.length > 0,
-    sendsLast24h: count,
-    promisedPaymentDate: row.invoice.promisedPaymentDate ?? null,
-  });
+  const verdict = await pauseVerdictFor(row.org.id, row.invoice, row.customer.email);
   if (verdict !== "send") {
     await db.update(dunningEvents).set({ status: verdict }).where(eq(dunningEvents.id, eventId));
     return verdict;
@@ -217,6 +225,27 @@ export async function runDunningCycle(): Promise<CycleSummary> {
       await notifyOrg(org.id, "ChargeRecover: approval needed", `${awaitingCreated > 0 ? awaitingCreated + " new" : "Several"} dunning email(s) are awaiting your approval.${oldestNote}`);
       await db.update(orgs).set({ approvalDigestLastSentAt: now }).where(eq(orgs.id, org.id));
     }
+    // Resume channel: paused is a SNOOZE, not a terminal state. Re-evaluate
+    // every paused event; when the pause condition cleared (promise date
+    // passed, 24h frequency window slid open) it returns to pending and is
+    // picked up by the send pass below.
+    const pausedRows = await db
+      .select({ ev: dunningEvents, inv: invoices, cust: customers })
+      .from(dunningEvents)
+      .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
+      .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
+      .innerJoin(customers, eq(customers.id, invoices.customerId))
+      .where(and(eq(dunningRules.orgId, org.id), eq(dunningEvents.status, "paused")));
+    for (const p of pausedRows) {
+      const verdict = await pauseVerdictFor(org.id, p.inv, p.cust.email);
+      if (verdict === "send") {
+        await db
+          .update(dunningEvents)
+          .set({ status: "pending" })
+          .where(and(eq(dunningEvents.id, p.ev.id), eq(dunningEvents.status, "paused")));
+      }
+    }
+
     // Send pass: auto-send pending events whose time has come
     const pending = await db
       .select({ id: dunningEvents.id })

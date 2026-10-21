@@ -1,6 +1,8 @@
+import { redirect } from "next/navigation";
 import { getReadyDb, db } from "@/db";
 import { dunningEvents, dunningRules, invoices, customers } from "@/db/schema";
-import { eq, inArray, desc } from "drizzle-orm";
+import { and, eq, inArray, desc } from "drizzle-orm";
+import { getSessionOrg } from "@/lib/org";
 import { formatUsd, daysBetween } from "@/lib/utils";
 import { approveEventAction, skipEventAction, holdEventAction, batchApproveAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Table, Th, Td, Badge, Button } from "@/components/ui";
@@ -18,6 +20,8 @@ export default async function ApprovalsPage() {
   await getReadyDb();
   const lang = await getLang();
   const t = createT(lang);
+  const so = await getSessionOrg();
+  if (!so) redirect("/login");
 
   const rows = await db
     .select({ ev: dunningEvents, rule: dunningRules, inv: invoices, cust: customers })
@@ -25,7 +29,7 @@ export default async function ApprovalsPage() {
     .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
     .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
     .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .where(inArray(dunningEvents.status, ["awaiting_approval", "pending"]))
+    .where(and(inArray(dunningEvents.status, ["awaiting_approval", "pending"]), eq(dunningRules.orgId, so.org.id)))
     .orderBy(desc(dunningEvents.scheduledAt))
     .limit(50);
 

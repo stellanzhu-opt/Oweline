@@ -40,6 +40,9 @@ export const liveProvider: StripeProvider = {
     for await (const inv of stripe.invoices.list({ status: "open", limit: 100 }, { stripeAccount: opts.stripeAccount })) {
       const [existing] = await db.select().from(invoices).where(eq(invoices.stripeInvoiceId, inv.id));
       if (!existing) {
+        // Invoices without a customer cannot be chased (no recipient); skip
+        // instead of inserting an invalid empty-uuid customer reference.
+        if (!inv.customer) continue;
         let customerId: string | null = null;
         if (inv.customer) {
           const [cust] = await db
@@ -52,10 +55,11 @@ export const liveProvider: StripeProvider = {
             .returning({ id: customers.id });
           customerId = cust?.id ?? null;
         }
+        if (!customerId) continue;
         await db.insert(invoices).values({
           connectionId,
           stripeInvoiceId: inv.id,
-          customerId: customerId ?? "",
+          customerId,
           amountDue: inv.amount_due,
           status: inv.status as string,
           dueDate: new Date((inv.due_date ?? Math.floor(Date.now() / 1000)) * 1000),

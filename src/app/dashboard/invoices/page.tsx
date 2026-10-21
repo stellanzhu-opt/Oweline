@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getReadyDb, db } from "@/db";
 import { invoices, customers } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, inArray, desc } from "drizzle-orm";
 import { formatUsd, daysBetween } from "@/lib/utils";
+import { getSessionOrg, getOrgConnectionIds } from "@/lib/org";
 import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
 
@@ -16,12 +18,15 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const status = sp.status && (STATUSES as readonly string[]).includes(sp.status) ? sp.status : undefined;
   const lang = await getLang();
   const t = createT(lang);
+  const so = await getSessionOrg();
+  if (!so) redirect("/login");
+  const connIds = await getOrgConnectionIds(so.org.id);
 
   const rows = await db
     .select({ inv: invoices, cust: customers })
     .from(invoices)
     .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .where(status ? eq(invoices.status, status) : undefined)
+    .where(and(inArray(invoices.connectionId, connIds), status ? eq(invoices.status, status) : undefined))
     .orderBy(desc(invoices.dueDate))
     .limit(100);
 

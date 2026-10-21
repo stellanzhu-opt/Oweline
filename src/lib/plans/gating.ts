@@ -1,4 +1,3 @@
-import { getStripeMode } from "@/lib/stripe/provider";
 
 /**
  * Tier gating by invoicing volume (industry-standard axis per market research:

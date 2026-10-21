@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Wallet, AlertTriangle, Zap, TrendingUp } from "lucide-react";
 import { getReadyDb, db } from "@/db";
 import { invoices, customers, paymentFailures, dunningEvents, dunningRules, emailOutbox } from "@/db/schema";
-import { eq, and, sql, desc } from "drizzle-orm";
+import { eq, and, inArray, sql, desc } from "drizzle-orm";
 import { daysBetween, formatUsd } from "@/lib/utils";
-import { getDemoOrg } from "@/lib/audit";
+import { getSessionOrg, getOrgConnectionIds } from "@/lib/org";
 import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction, callOutcomeAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge, Table, Th, Td, PageHeader, Input, Select } from "@/components/ui";
 import { AgingChart } from "@/components/aging-chart";
@@ -19,14 +20,18 @@ const STATUS_VARIANT: Record<string, "success" | "warning" | "muted"> = {
 
 export default async function OverviewPage() {
   await getReadyDb();
-  await getDemoOrg();
+  const so = await getSessionOrg();
+  if (!so) redirect("/login");
+  const { org } = so;
+  const connIds = await getOrgConnectionIds(org.id);
   const lang = await getLang();
   const t = createT(lang);
 
   const allInv = await db
     .select({ inv: invoices, cust: customers })
     .from(invoices)
-    .innerJoin(customers, eq(customers.id, invoices.customerId));
+    .innerJoin(customers, eq(customers.id, invoices.customerId))
+    .where(inArray(invoices.connectionId, connIds));
 
   let outstanding = 0, overdue = 0;
   const buckets = [
@@ -44,7 +49,10 @@ export default async function OverviewPage() {
     }
   }
 
-  const failures = await db.select({ resolution: paymentFailures.resolution, resolvedAt: paymentFailures.resolvedAt }).from(paymentFailures);
+  const failures = await db
+    .select({ resolution: paymentFailures.resolution, resolvedAt: paymentFailures.resolvedAt })
+    .from(paymentFailures)
+    .where(inArray(paymentFailures.connectionId, connIds));
   const resolved = failures.filter((f) => f.resolvedAt);
   const stripeAuto = resolved.filter((f) => f.resolution === "stripe_auto").length;
   const ourFlow = resolved.filter((f) => f.resolution === "our_flow").length;
@@ -54,12 +62,14 @@ export default async function OverviewPage() {
   const recent = await db
     .select({ ev: dunningEvents, inv: invoices, cust: customers })
     .from(dunningEvents)
+    .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
     .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
     .innerJoin(customers, eq(customers.id, invoices.customerId))
+    .where(eq(dunningRules.orgId, org.id))
     .orderBy(desc(dunningEvents.createdAt))
     .limit(6);
 
-  const [{ count: outboxCount } = { count: 0 }] = await db.select({ count: sql<number>`cast(count(*) as int)` }).from(emailOutbox);
+  const [{ count: outboxCount } = { count: 0 }] = await db.select({ count: sql<number>`cast(count(*) as int)` }).from(emailOutbox).where(eq(emailOutbox.orgId, org.id));
 
   // Call list (#13): open invoices 30+ days overdue whose final-notice email already
   // went out — more emails add nothing; evidence says a phone call works better.
@@ -67,13 +77,13 @@ export default async function OverviewPage() {
     .select({ invoiceId: dunningEvents.invoiceId })
     .from(dunningEvents)
     .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
-    .where(and(eq(dunningRules.tone, "final"), eq(dunningEvents.status, "sent")));
+    .where(and(eq(dunningRules.orgId, org.id), eq(dunningRules.tone, "final"), eq(dunningEvents.status, "sent")));
   const finalIds = new Set(finalSentInvIds.map((r) => r.invoiceId));
   const callList = (await db
     .select({ inv: invoices, cust: customers })
     .from(invoices)
     .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .where(eq(invoices.status, "open")))
+    .where(and(eq(invoices.status, "open"), inArray(invoices.connectionId, connIds))))
     .filter((r) => finalIds.has(r.inv.id) && daysBetween(new Date(), r.inv.dueDate) >= 30)
     .slice(0, 5);
 

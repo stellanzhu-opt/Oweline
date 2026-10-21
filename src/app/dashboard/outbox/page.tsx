@@ -1,6 +1,8 @@
+import { redirect } from "next/navigation";
 import { getReadyDb, db } from "@/db";
 import { emailOutbox } from "@/db/schema";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
+import { getSessionOrg } from "@/lib/org";
 import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge } from "@/components/ui";
 import { getLang, createT } from "@/i18n";
 
@@ -10,7 +12,9 @@ export default async function OutboxPage() {
   await getReadyDb();
   const lang = await getLang();
   const t = createT(lang);
-  const rows = await db.select().from(emailOutbox).orderBy(desc(emailOutbox.createdAt)).limit(100);
+  const so = await getSessionOrg();
+  if (!so) redirect("/login");
+  const rows = await db.select().from(emailOutbox).where(eq(emailOutbox.orgId, so.org.id)).orderBy(desc(emailOutbox.createdAt)).limit(100);
 
   return (
     <div className="space-y-6">

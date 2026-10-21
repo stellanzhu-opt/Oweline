@@ -21,4 +21,15 @@ describe("toCsv", () => {
   it("renders null/undefined as empty", () => {
     expect(toCsv(["a", "b"], [[null, undefined]])).toBe("a,b\n,");
   });
+
+  it("neutralizes spreadsheet formula injection in text cells", () => {
+    expect(toCsv(["name"], [["=1+1"]])).toBe("name\n'=1+1");
+    expect(toCsv(["name"], [["+SUM(A1:A2)"]])).toBe("name\n'+SUM(A1:A2)");
+    expect(toCsv(["name"], [["-2+3"]])).toBe("name\n'-2+3");
+    expect(toCsv(["name"], [["@cmd"]])).toBe("name\n'@cmd");
+  });
+
+  it("leaves numbers and safe strings untouched", () => {
+    expect(toCsv(["a", "b"], [[-5, "Acme"]])).toBe("a,b\n-5,Acme");
+  });
 });

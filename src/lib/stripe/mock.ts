@@ -42,17 +42,21 @@ export const mockProvider: StripeProvider = {
   },
 };
 
-/** Simulate a completed Connect OAuth authorization (mock mode). */
+/** Simulate a completed Connect OAuth authorization (mock mode). Upsert: signup
+ * orgs start with a disconnected row, but never silently update 0 rows. */
 export async function simulateConnect(orgId: string) {
-  await db
-    .update(stripeConnections)
-    .set({
-      status: "active",
-      stripeAccountId: "acct_1DemoMerchant",
-      scope: "read_only",
-      accessTokenEncrypted: encrypt("sk_mock_demo_token"),
-    })
-    .where(eq(stripeConnections.orgId, orgId));
+  const values = {
+    status: "active",
+    stripeAccountId: "acct_1DemoMerchant",
+    scope: "read_only",
+    accessTokenEncrypted: encrypt("sk_mock_demo_token"),
+  };
+  const [existing] = await db.select({ id: stripeConnections.id }).from(stripeConnections).where(eq(stripeConnections.orgId, orgId)).limit(1);
+  if (existing) {
+    await db.update(stripeConnections).set(values).where(eq(stripeConnections.id, existing.id));
+  } else {
+    await db.insert(stripeConnections).values({ orgId, ...values });
+  }
 }
 
 export async function simulateDisconnect(orgId: string) {
@@ -62,8 +66,8 @@ export async function simulateDisconnect(orgId: string) {
     .where(eq(stripeConnections.orgId, orgId));
 }
 
-/** Build a realistic Stripe event payload from a random open invoice. */
-export async function buildSimulatedEvent(kind: "payment_failed" | "invoice_paid") {
+/** Build a realistic Stripe event payload from a random open invoice of THIS org. */
+export async function buildSimulatedEvent(kind: "payment_failed" | "invoice_paid", orgId: string) {
   const rows = await db
     .select({
       invoiceId: invoices.stripeInvoiceId,
@@ -73,7 +77,8 @@ export async function buildSimulatedEvent(kind: "payment_failed" | "invoice_paid
     })
     .from(invoices)
     .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .where(and(eq(invoices.status, "open"), eq(invoices.disputeOpen, false)));
+    .innerJoin(stripeConnections, eq(stripeConnections.id, invoices.connectionId))
+    .where(and(eq(invoices.status, "open"), eq(invoices.disputeOpen, false), eq(stripeConnections.orgId, orgId)));
   if (rows.length === 0) return null;
   const inv = rows[Math.floor(Math.random() * rows.length)];
   const eventId = `evt_sim_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;

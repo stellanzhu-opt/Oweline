@@ -1,5 +1,6 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { DEMO_ORG_ID } from "@/db/seed";
 import { invoices, paymentFailures, auditReports, orgs } from "@/db/schema";
 import { daysBetween } from "@/lib/utils";
 
@@ -23,10 +24,30 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
     sql`select id from stripe_connections where org_id = ${orgId} and status = 'active' limit 1`
   ).then((r) => r.rows as { id: string }[]);
 
+  if (!conn) {
+    return {
+      windowDays,
+      invoiceCount: 0,
+      outstandingTotalCents: 0,
+      overdueTotalCents: 0,
+      aging: [
+        { label: "0–30 days", totalCents: 0, count: 0 },
+        { label: "31–60 days", totalCents: 0, count: 0 },
+        { label: "61+ days", totalCents: 0, count: 0 },
+      ],
+      failureCount: 0,
+      failureTotalCents: 0,
+      resolvedCount: 0,
+      stripeAutoCount: 0,
+      ourFlowCount: 0,
+      stripeAutoRatio: 0,
+    };
+  }
+
   const invRows = await db
     .select()
     .from(invoices)
-    .where(and(eq(invoices.connectionId, conn?.id ?? ""), gte(invoices.createdAtStripe, cutoff)));
+    .where(and(eq(invoices.connectionId, conn.id), gte(invoices.createdAtStripe, cutoff)));
 
   let outstanding = 0, overdue = 0;
   const buckets = [
@@ -78,6 +99,6 @@ export async function runHealthCheck(orgId: string, windowDays = 90): Promise<st
 }
 
 export async function getDemoOrg() {
-  const [org] = await db.select().from(orgs).limit(1);
+  const [org] = await db.select().from(orgs).where(eq(orgs.id, DEMO_ORG_ID)).limit(1);
   return org ?? null;
 }

@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Zap } from "lucide-react";
-import { signInDemoAction } from "@/app/actions";
+import { signInCredentialsAction, signInDemoAction } from "@/app/actions";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@/components/ui";
 import { LanguageToggle } from "@/components/language-toggle";
 import { getLang, createT } from "@/i18n";
-import { DEMO_EMAIL, DEMO_PASSWORD } from "@/auth";
 
-export default async function LoginPage() {
+export const dynamic = "force-dynamic";
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const sp = await searchParams;
   const lang = await getLang();
   const t = createT(lang);
   return (
@@ -20,21 +22,27 @@ export default async function LoginPage() {
           <CardDescription>{t("login.desc")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <form action={signInDemoAction} className="space-y-4">
+          {sp.error === "credentials" && (
+            <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{t("login.errorCredentials")}</p>
+          )}
+          <form action={signInCredentialsAction} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email">{t("login.email")}</Label>
-              <Input id="email" name="email" type="email" defaultValue={DEMO_EMAIL} readOnly className="bg-muted" />
+              <Input id="email" name="email" type="email" required autoComplete="email" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="password">{t("login.password")}</Label>
-              <Input id="password" name="password" type="password" defaultValue={DEMO_PASSWORD} readOnly className="bg-muted" />
+              <Input id="password" name="password" type="password" required autoComplete="current-password" />
             </div>
             <Button type="submit" className="w-full">{t("login.submit")}</Button>
-            <p className="text-center text-xs text-muted-foreground">{t("login.note")}</p>
-            <p className="text-center text-xs text-muted-foreground">
-              <Link href="/signup" className="font-medium text-primary hover:underline">Start a 14-day free trial →</Link>
-            </p>
           </form>
+          <form action={signInDemoAction} className="mt-3">
+            <Button type="submit" variant="outline" className="w-full">{t("login.demoBtn")}</Button>
+          </form>
+          <p className="mt-3 text-center text-xs text-muted-foreground">{t("login.note")}</p>
+          <p className="mt-1 text-center text-xs text-muted-foreground">
+            <Link href="/signup" className="font-medium text-primary hover:underline">Start a 14-day free trial →</Link>
+          </p>
         </CardContent>
       </Card>
     </main>
