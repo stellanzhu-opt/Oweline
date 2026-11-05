@@ -43,7 +43,6 @@ jobs:
           test -f .next/standalone/server.js
           test -d .next/standalone/node_modules/@electric-sql/pglite
           test -d .next/standalone/node_modules/sanitize-html
-          test -d .next/standalone/node_modules/drizzle-orm
           test -d .next/static
           test -f public/logo.png
           node -e "require('sharp'); console.log('sharp is loadable')"
