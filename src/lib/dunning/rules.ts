@@ -15,13 +15,13 @@ export const DEFAULT_RULE_TEMPLATES: RuleTemplate[] = [
   { category: "invoice_unpaid", offsetDays: 7, tone: "friendly", requireApproval: true },
   { category: "invoice_unpaid", offsetDays: 14, tone: "firm", requireApproval: true },
   { category: "invoice_unpaid", offsetDays: 30, tone: "final", requireApproval: true },
-  { category: "soft", offsetDays: 0, tone: "friendly", requireApproval: false },
-  { category: "soft", offsetDays: 3, tone: "friendly", requireApproval: false },
-  { category: "soft", offsetDays: 7, tone: "firm", requireApproval: false },
-  { category: "expired", offsetDays: 0, tone: "friendly", requireApproval: false },
-  { category: "expired", offsetDays: 3, tone: "friendly", requireApproval: false },
-  { category: "expired", offsetDays: 7, tone: "firm", requireApproval: false },
-  { category: "hard", offsetDays: 0, tone: "friendly", requireApproval: false },
+  { category: "soft", offsetDays: 0, tone: "friendly", requireApproval: true },
+  { category: "soft", offsetDays: 3, tone: "friendly", requireApproval: true },
+  { category: "soft", offsetDays: 7, tone: "firm", requireApproval: true },
+  { category: "expired", offsetDays: 0, tone: "friendly", requireApproval: true },
+  { category: "expired", offsetDays: 3, tone: "friendly", requireApproval: true },
+  { category: "expired", offsetDays: 7, tone: "firm", requireApproval: true },
+  { category: "hard", offsetDays: 0, tone: "friendly", requireApproval: true },
 ];
 
 export async function ensureDefaultRules(orgId: string) {

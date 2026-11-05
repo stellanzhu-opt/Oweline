@@ -1,11 +1,12 @@
 import { getReadyDb, db } from "@/db";
-import { auth } from "@/auth";
 import { invoices, customers, orgs, stripeConnections } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 import { daysBetween, formatUsd } from "@/lib/utils";
 import { confirmBackfillAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge, Table, Th, Td } from "@/components/ui";
 import { getLang, createT } from "@/i18n";
+import { getCurrentUser } from "@/lib/security/authz";
+import { isUsableActiveConnection, primaryConnection } from "@/lib/stripe/account";
 
 export const dynamic = "force-dynamic";
 
@@ -15,13 +16,23 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
   const lang = await getLang();
   const t = createT(lang);
 
-  const session = await auth();
-  const [org] = session
-    ? await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.ownerUserId, session.user!.id!)).limit(1)
+  const current = await getCurrentUser();
+  const [org] = current
+    ? await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.ownerUserId, current.user.id)).limit(1)
     : [];
-  const [conn] = org
-    ? await db.select({ id: stripeConnections.id }).from(stripeConnections).where(eq(stripeConnections.orgId, org.id)).limit(1)
+  const connections = org
+    ? await db
+        .select({
+          id: stripeConnections.id,
+          status: stripeConnections.status,
+          stripeAccountId: stripeConnections.stripeAccountId,
+          createdAt: stripeConnections.createdAt,
+        })
+        .from(stripeConnections)
+        .where(eq(stripeConnections.orgId, org.id))
     : [];
+  const selected = primaryConnection(connections);
+  const conn = selected && isUsableActiveConnection(selected) ? selected : null;
   const rows = conn
     ? await db
         .select({ inv: invoices, cust: customers })
@@ -53,6 +64,7 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
         <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">{t("bf.empty")}</CardContent></Card>
       ) : (
         <form action={confirmBackfillAction} className="space-y-4">
+          <input type="hidden" name="connectionId" value={conn!.id} />
           <Card>
             <CardHeader>
               <CardTitle>{t("bf.imported", { count: rows.length })}</CardTitle>

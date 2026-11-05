@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "run as root" >&2
+  exit 1
+fi
+
+ARTIFACT_REF="${1:?usage: deploy.sh <artifact-path|https-url|oss-uri> <git-sha> [sha256]}"
+SHA="${2:?usage: deploy.sh <artifact-path|https-url|oss-uri> <git-sha> [sha256]}"
+EXPECTED_SHA256="${3:-}"
+RELEASES_DIR="/opt/oweline/releases"
+RELEASE_DIR="${RELEASES_DIR}/${SHA}"
+
+[[ "${SHA}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid release id" >&2; exit 1; }
+
+LOCAL_ARTIFACT="${ARTIFACT_REF}"
+if [[ "${ARTIFACT_REF}" == http://* || "${ARTIFACT_REF}" == https://* ]]; then
+  LOCAL_ARTIFACT="/tmp/oweline-web-${SHA}.tar.gz"
+  curl -fL --retry 3 --connect-timeout 15 "${ARTIFACT_REF}" -o "${LOCAL_ARTIFACT}"
+elif [[ "${ARTIFACT_REF}" == oss://* ]]; then
+  command -v ossutil >/dev/null 2>&1 || { echo "ossutil is required for oss:// artifact refs" >&2; exit 1; }
+  LOCAL_ARTIFACT="/tmp/oweline-web-${SHA}.tar.gz"
+  ossutil cp "${ARTIFACT_REF}" "${LOCAL_ARTIFACT}" -f \
+    -e "${OSS_INTERNAL_ENDPOINT:-https://oss-us-east-1-internal.aliyuncs.com}"
+else
+  LOCAL_ARTIFACT="$(readlink -f "${ARTIFACT_REF}")"
+fi
+
+[[ -f "${LOCAL_ARTIFACT}" ]] || { echo "artifact not found: ${LOCAL_ARTIFACT}" >&2; exit 1; }
+if [[ -n "${EXPECTED_SHA256}" ]]; then
+  echo "${EXPECTED_SHA256}  ${LOCAL_ARTIFACT}" | sha256sum -c -
+fi
+
+# Releases are root-owned and read-only for the runtime user. The Next.js
+# cache lives outside the release so that ProtectSystem=strict can keep the
+# release tree read-only.
+install -d -o root -g root -m 0755 "${RELEASES_DIR}"
+rm -rf "${RELEASE_DIR}"
+install -d -o root -g root -m 0755 "${RELEASE_DIR}"
+tar -xzf "${LOCAL_ARTIFACT}" -C "${RELEASE_DIR}"
+
+for required in server.js scripts/worker.mjs scripts/worker-health.mjs drizzle drizzle.config.production.mjs; do
+  [[ -e "${RELEASE_DIR}/${required}" ]] || { echo "artifact missing ${required}" >&2; exit 1; }
+done
+
+chown -R root:root "${RELEASE_DIR}"
+install -d -o oweline -g oweline -m 0750 /var/lib/oweline/next-cache
+rm -rf "${RELEASE_DIR}/.next/cache"
+ln -sfn /var/lib/oweline/next-cache "${RELEASE_DIR}/.next/cache"
+systemctl stop oweline-worker oweline-web || true
+
+# Migrations run before the new release is exposed. If this fails, the old
+# release stays selected and the operator must investigate before retrying.
+if ! MIGRATION_DIR="${RELEASE_DIR}" /opt/oweline/bin/migrate.sh; then
+  echo "migration failed; restarting the previous release" >&2
+  systemctl start oweline-web oweline-worker || true
+  exit 1
+fi
+
+ln -sfn "${RELEASE_DIR}" /opt/oweline/current
+install -d -m 0755 /etc/systemd/system/oweline-web.service.d
+printf '[Service]\nEnvironment=APP_VERSION=%s\n' "${SHA}" > /etc/systemd/system/oweline-web.service.d/version.conf
+systemctl daemon-reload
+systemctl start oweline-web
+
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:3000/api/health" >/dev/null; then
+    break
+  fi
+  sleep 2
+done
+
+if ! curl -fsS "http://127.0.0.1:3000/api/health" >/dev/null; then
+  echo "health check failed; rolling back" >&2
+  /opt/oweline/bin/rollback.sh
+  exit 1
+fi
+
+systemctl start oweline-worker
+systemctl enable --now oweline-worker-health.timer
+echo "release ${SHA} active"
+
+# Keep the current and two previous releases. Every path is constrained to the
+# releases directory before deletion.
+mapfile -t old < <(find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' \
+  | sort -nr | tail -n +4 | cut -d' ' -f2-)
+for path in "${old[@]:-}"; do
+  [[ -n "${path}" && "${path}" == "${RELEASES_DIR}"/* ]] && rm -rf "${path}"
+done

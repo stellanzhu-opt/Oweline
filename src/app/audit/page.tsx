@@ -13,7 +13,7 @@ import { getLang, createT, type DictKey } from "@/i18n";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Free receivables health check", description: "Check overdue amounts, aging buckets and Stripe's auto-recovery ratio without signup." };
 
-const OAUTH_ERRORS = ["oauth_unavailable", "oauth_state", "oauth_failed"] as const;
+const AUDIT_ERRORS = ["oauth_unavailable", "oauth_state", "oauth_failed", "rate_limited"] as const;
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   await getReadyDb();
@@ -22,7 +22,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const lang = await getLang();
   const t = createT(lang);
   const mode = getStripeMode();
-  const errKey = sp.error && (OAUTH_ERRORS as readonly string[]).includes(sp.error) ? (`audit.error.${sp.error}` as DictKey) : null;
+  const errKey = sp.error && (AUDIT_ERRORS as readonly string[]).includes(sp.error) ? (`audit.error.${sp.error}` as DictKey) : null;
 
   const steps = [
     { icon: ScanSearch, title: lang === "zh" ? "使用演示数据运行" : "Run on demo data", desc: lang === "zh" ? "无需 Stripe 密钥即可查看账龄与失败付款分布。" : "No Stripe key is needed to inspect aging and failed payments." },

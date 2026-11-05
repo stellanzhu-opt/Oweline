@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowRight,
   BadgeCheck,
@@ -16,7 +17,6 @@ import {
   ScanSearch,
   Send,
   ShieldCheck,
-  Sparkles,
   Zap,
 } from "lucide-react";
 import { SiteNav } from "@/components/site-nav";
@@ -32,15 +32,6 @@ import { cn } from "@/lib/utils";
 
 const FEATURE_ICONS = [ScanSearch, GitBranch, BadgeCheck, Send, BarChart3, FileCheck2];
 const SECURITY_ICONS = [LockKeyhole, Layers3, ShieldCheck, CircleDollarSign];
-const AVATAR_STYLES = [
-  "bg-primary/15 text-primary",
-  "bg-info/15 text-info",
-  "bg-success/15 text-success",
-  "bg-warning/15 text-warning",
-  "bg-destructive/15 text-destructive",
-  "bg-accent text-accent-foreground",
-];
-
 export default async function Home() {
   const lang = await getLang();
   const copy = HOME_COPY[lang];
@@ -105,7 +96,7 @@ export default async function Home() {
                     {index === 0 ? <Zap /> : index === 1 ? <Mail /> : index === 2 ? <Send /> : index === 3 ? <CircleDollarSign /> : <Layers3 />}
                   </span>
                   {item}
-                  {index >= 3 && <span className="rounded-full bg-muted px-1.5 py-0.5 text-[8px] font-bold uppercase text-muted-foreground">{copy.trust.roadmap}</span>}
+                  {item === "WhatsApp" && <span className="rounded-full bg-muted px-1.5 py-0.5 text-[8px] font-bold uppercase text-muted-foreground">{copy.trust.roadmap}</span>}
                 </div>
               ))}
             </div>
@@ -230,12 +221,8 @@ export default async function Home() {
                 <div key={row} className={cn("flex w-max gap-4", row === 0 ? "animate-marquee-left" : "animate-marquee-right")}>
                   {[...quotes, ...quotes].map((quote, index) => (
                     <figure key={`${row}-${index}`} className="w-[330px] shrink-0 rounded-2xl border border-border bg-card p-6 shadow-sm transition-colors hover:border-primary/25 md:w-[390px]">
-                      <div className="flex gap-0.5 text-primary">{Array.from({ length: 5 }).map((_, star) => <Sparkles key={star} className="size-3 fill-current" />)}</div>
-                      <blockquote className="mt-4 min-h-20 text-sm leading-6 text-foreground">“{quote.quote}”</blockquote>
-                      <figcaption className="mt-5 flex items-center gap-3 border-t border-border/70 pt-4">
-                        <span className={cn("flex size-9 items-center justify-center rounded-full text-xs font-bold", AVATAR_STYLES[index % AVATAR_STYLES.length])}>{quote.initials}</span>
-                        <span><span className="block text-xs font-semibold text-foreground">{quote.name}</span><span className="mt-0.5 block text-[11px] text-muted-foreground">{quote.role}</span></span>
-                      </figcaption>
+                      <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">{quote.title}</p>
+                      <blockquote className="mt-4 min-h-20 text-sm leading-6 text-foreground">{quote.quote}</blockquote>
                     </figure>
                   ))}
                 </div>
@@ -280,7 +267,7 @@ export default async function Home() {
               <div aria-hidden className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(255,255,255,.24),transparent_45%)]" />
               <div aria-hidden className="hero-grid absolute inset-0 opacity-10" />
               <div className="relative mx-auto max-w-2xl">
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/90"><Zap className="size-3" /> ChargeRecover</span>
+                <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/90"><Zap className="size-3" /> Oweline</span>
                 <h2 className="mt-5 text-balance text-3xl font-bold tracking-[-0.03em] text-white md:text-5xl">{copy.cta.title}</h2>
                 <p className="mt-4 text-sm leading-6 text-white/75 md:text-base">{copy.cta.description}</p>
                 <div className="mt-8 flex flex-wrap justify-center gap-3">
@@ -311,12 +298,12 @@ function HeroRecoveryPreview({ lang, note }: { lang: "en" | "zh"; note: string }
       <div className="overflow-hidden rounded-[1.6rem] border border-border bg-card shadow-[0_35px_90px_-32px_rgba(15,23,42,.42)]">
         <div className="flex h-11 items-center gap-2 border-b border-border bg-muted/60 px-4">
           <span className="size-2.5 rounded-full bg-destructive/70" /><span className="size-2.5 rounded-full bg-warning/70" /><span className="size-2.5 rounded-full bg-success/70" />
-          <span className="ml-3 text-[11px] font-semibold">ChargeRecover</span>
+          <span className="ml-3 text-[11px] font-semibold">Oweline</span>
           <span className="ml-auto rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">{note}</span>
         </div>
         <div className="grid grid-cols-[140px_1fr]">
           <div className="hidden bg-sidebar p-3 text-sidebar-foreground sm:block">
-            <div className="mb-4 flex items-center gap-2"><span className="flex size-7 items-center justify-center rounded-lg bg-primary text-white"><Zap className="size-3.5" /></span><span className="text-xs font-bold text-white">ChargeRecover</span></div>
+            <div className="mb-4 flex items-center gap-2"><Image src="/logo.png" alt="" width={28} height={28} className="size-7 rounded-lg bg-primary object-contain p-[9%]" /><span className="text-xs font-bold text-white">Oweline</span></div>
             {[
               [BarChart3, lang === "zh" ? "总览" : "Overview"],
               [Layers3, lang === "zh" ? "发票" : "Invoices"],

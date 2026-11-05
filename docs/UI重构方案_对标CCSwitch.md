@@ -1,5 +1,7 @@
 # ChargeRecover 前端重构方案 v3 · 对标 CC Switch 的商业化官网
 
+> 历史设计稿说明：本文中的定价、年付、Slack/AI/API 等内容是当时的探索方案，不是当前产品承诺。当前事实以 `docs/产品说明_ChargeRecover.md` 与代码为准：Scale 为 Contact Sales，不做 `$249` 自助订阅，不销售未实现权益。
+
 > 输入证据：
 > 1. `ccswitch_rea/逆向分析报告.md`（§2 设计系统、§3 全局框架、§4 首页区块、§5–10 公共页面、§12 可访问性与性能、§13 移植指南）
 > 2. `ccswitch_rea/i18n_zh_flat.txt`（638 条文案结构）、`assets_index-DP2atoYL.css`（设计令牌）

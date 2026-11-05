@@ -3,17 +3,58 @@ import { eq, and } from "drizzle-orm";
 import { db } from "@/db";
 import { stripeConnections, invoices, customers } from "@/db/schema";
 import type { StripeProvider, HistoricalInvoice } from "./provider";
-import { encrypt, decrypt } from "@/lib/crypto";
+import { getAppUrl } from "@/lib/app-url";
+import { decryptCredential, isByoConnection } from "./byo-key";
 
 export function getStripe(secretKey = process.env.STRIPE_SECRET_KEY) {
   if (!secretKey) throw new Error("STRIPE_SECRET_KEY is required in live mode");
   return new Stripe(secretKey);
 }
 
-export function startOAuthUrl(state: string): string {
+/** Stripe metadata is a string map with nullable values; keep only usable pairs. */
+function cleanMetadata(metadata: Stripe.Metadata | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!metadata) return out;
+  for (const [key, value] of Object.entries(metadata)) {
+    if (typeof value === "string" && value.length > 0) out[key] = value;
+  }
+  return out;
+}
+
+export interface ConnectionClient {
+  stripe: Stripe;
+  requestOptions: Stripe.RequestOptions;
+}
+
+/**
+ * Resolves the Stripe client for a stored connection.
+ *
+ * Two credential shapes exist:
+ * - OAuth (platform account): platform key + `Stripe-Account` header.
+ * - BYO restricted key: the customer's own read-only key, scoped to their
+ *   account; sending a `Stripe-Account` header would break permission checks.
+ */
+export function connectionClient(conn: {
+  orgId: string;
+  stripeAccountId: string | null;
+  accessTokenEncrypted: string | null;
+  scope: string | null;
+}): ConnectionClient {
+  if (isByoConnection(conn.scope)) {
+    if (!conn.accessTokenEncrypted) throw new Error("Connection credential missing");
+    return {
+      stripe: new Stripe(decryptCredential(conn.accessTokenEncrypted, conn.orgId)),
+      requestOptions: {},
+    };
+  }
+  if (!conn.stripeAccountId) throw new Error("Connection not authorized");
+  return { stripe: getStripe(), requestOptions: { stripeAccount: conn.stripeAccountId } };
+}
+
+export function startOAuthUrl(state: string, callbackPath = "/api/stripe/oauth/callback"): string {
   const clientId = process.env.STRIPE_CLIENT_ID;
   if (!clientId) throw new Error("STRIPE_CLIENT_ID is required in live mode");
-  const redirectUri = process.env.NEXT_PUBLIC_APP_URL + "/api/stripe/oauth/callback";
+  const redirectUri = getAppUrl() + callbackPath;
   const params = new URLSearchParams({ response_type: "code", client_id: clientId, scope: "read_only", state, redirect_uri: redirectUri });
   return "https://connect.stripe.com/oauth/authorize?" + params.toString();
 }
@@ -25,52 +66,114 @@ export async function exchangeCode(code: string): Promise<{ accountId: string; a
   return { accountId: resp.stripe_user_id, accessToken: resp.access_token, scope: resp.scope ?? "read_only" };
 }
 
-function accessTokenFor(conn: { accessTokenEncrypted: string | null }): string | undefined {
-  return conn.accessTokenEncrypted ? decrypt(conn.accessTokenEncrypted) : undefined;
-}
-
 export const liveProvider: StripeProvider = {
   mode: "live",
   async reconcile(connectionId: string) {
     const [conn] = await db.select().from(stripeConnections).where(eq(stripeConnections.id, connectionId));
-    if (!conn?.stripeAccountId) throw new Error("Connection not authorized");
-    const stripe = getStripe();
-    const opts = { stripeAccount: conn.stripeAccountId, accessToken: accessTokenFor(conn) };
+    if (!conn) throw new Error("Connection not found");
+    const { stripe, requestOptions: requestOptionsWithToken } = connectionClient(conn);
     let synced = 0;
-    for await (const inv of stripe.invoices.list({ status: "open", limit: 100 }, { stripeAccount: opts.stripeAccount })) {
+    const statuses = ["open", "paid", "void", "uncollectible"] as const;
+    for (const status of statuses) {
+      const created = status === "open" ? undefined : { gte: Math.floor((Date.now() - 120 * 86_400_000) / 1000) };
+      for await (const inv of stripe.invoices.list({ status, created, limit: 100 }, requestOptionsWithToken)) {
       const [existing] = await db.select().from(invoices).where(eq(invoices.stripeInvoiceId, inv.id));
+      if (!inv.customer) continue;
+      const customerIdValue = typeof inv.customer === "string" ? inv.customer : inv.customer.id;
+      let customerEmail = inv.customer_email ?? null;
+      let customerName = inv.customer_name ?? null;
+      let customerMetadata: Record<string, string> = {};
+      if (!customerEmail || !customerName) {
+        try {
+          const customer = await stripe.customers.retrieve(customerIdValue, {}, requestOptionsWithToken);
+          if (!("deleted" in customer) || !customer.deleted) {
+            customerEmail = customerEmail ?? customer.email ?? null;
+            customerName = customerName ?? customer.name ?? null;
+            customerMetadata = cleanMetadata(customer.metadata);
+          }
+        } catch {
+          // A customer lookup is best-effort; an invoice without a real
+          // recipient is not safe to chase and must not become unknown@customer.
+        }
+      } else {
+        // Metadata is only available on the customer object, so fetch it when
+        // the invoice already carries an email/name.
+        try {
+          const customer = await stripe.customers.retrieve(customerIdValue, {}, requestOptionsWithToken);
+          if (!("deleted" in customer) || !customer.deleted) {
+            customerMetadata = cleanMetadata(customer.metadata);
+          }
+        } catch {
+          // Best effort: segmentation simply won't match on this customer.
+        }
+      }
+      if (!customerEmail?.includes("@")) continue;
+      const [cust] = await db
+        .insert(customers)
+        .values({
+          connectionId,
+          stripeCustomerId: customerIdValue,
+          email: customerEmail.toLowerCase(),
+          name: customerName,
+          metadata: customerMetadata,
+        })
+        .onConflictDoUpdate({
+          target: [customers.connectionId, customers.stripeCustomerId],
+          set: { email: customerEmail.toLowerCase(), name: customerName, metadata: customerMetadata },
+        })
+        .returning({ id: customers.id });
+      const customerId = cust?.id;
+      if (!customerId) continue;
       if (!existing) {
         // Invoices without a customer cannot be chased (no recipient); skip
         // instead of inserting an invalid empty-uuid customer reference.
-        if (!inv.customer) continue;
-        let customerId: string | null = null;
-        if (inv.customer) {
-          const [cust] = await db
-            .insert(customers)
-            .values({ connectionId, stripeCustomerId: inv.customer as string, email: "unknown@customer" })
-            .onConflictDoUpdate({
-              target: [customers.connectionId, customers.stripeCustomerId],
-              set: { connectionId },
-            })
-            .returning({ id: customers.id });
-          customerId = cust?.id ?? null;
-        }
-        if (!customerId) continue;
         await db.insert(invoices).values({
           connectionId,
           stripeInvoiceId: inv.id,
           customerId,
           amountDue: inv.amount_due,
-          status: inv.status as string,
+          amountTotal: inv.total ?? inv.amount_due,
+          amountRemaining: inv.amount_remaining ?? inv.amount_due,
+          amountPaid: inv.amount_paid ?? 0,
+          currency: inv.currency ?? "usd",
+          status: inv.status ?? status,
           dueDate: new Date((inv.due_date ?? Math.floor(Date.now() / 1000)) * 1000),
           hostedUrl: inv.hosted_invoice_url ?? null,
+          paidAt: inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : null,
           createdAtStripe: new Date(inv.created * 1000),
         });
         synced++;
+      } else {
+        await db
+          .update(invoices)
+          .set({
+            customerId,
+            amountDue: inv.amount_due,
+            amountTotal: inv.total ?? inv.amount_due,
+            amountRemaining: inv.amount_remaining ?? inv.amount_due,
+            amountPaid: inv.amount_paid ?? 0,
+            currency: inv.currency ?? "usd",
+            status: inv.status ?? status,
+            dueDate: new Date((inv.due_date ?? Math.floor(Date.now() / 1000)) * 1000),
+            hostedUrl: inv.hosted_invoice_url ?? null,
+            paidAt: inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : null,
+            createdAtStripe: new Date(inv.created * 1000),
+          })
+          .where(eq(invoices.id, existing.id));
+        synced++;
+      }
       }
     }
     await db.update(stripeConnections).set({ lastSyncAt: new Date() }).where(and(eq(stripeConnections.id, connectionId)));
     return { synced };
+  },
+  async getInvoiceStatus(connectionId: string, invoiceId: string) {
+    const [conn] = await db.select().from(stripeConnections).where(eq(stripeConnections.id, connectionId)).limit(1);
+    if (!conn) return null;
+    const { stripe, requestOptions } = connectionClient(conn);
+    const invoice = await stripe.invoices.retrieve(invoiceId, {}, requestOptions);
+    const disputeOpen = Boolean((invoice as unknown as { disputed?: boolean }).disputed);
+    return { status: invoice.status ?? "unknown", disputeOpen };
   },
   /**
    * Live historical import: Stripe invoice list has no 30-day limit (only
@@ -79,13 +182,26 @@ export const liveProvider: StripeProvider = {
    */
   async fetchHistoricalInvoices(connectionId: string, sinceDays = 90): Promise<HistoricalInvoice[]> {
     const [conn] = await db.select().from(stripeConnections).where(eq(stripeConnections.id, connectionId));
-    if (!conn?.stripeAccountId) throw new Error("Connection not authorized");
-    const stripe = getStripe();
+    if (!conn) throw new Error("Connection not found");
+    const { stripe, requestOptions } = connectionClient(conn);
     const out: HistoricalInvoice[] = [];
     const createdGte = Math.floor((Date.now() - sinceDays * 86_400_000) / 1000);
-    for await (const inv of stripe.invoices.list({ created: { gte: createdGte }, limit: 100 }, { stripeAccount: conn.stripeAccountId })) {
-      const email = inv.customer_email ?? "unknown@customer";
-      const name = inv.customer_name ?? null;
+    for await (const inv of stripe.invoices.list({ created: { gte: createdGte }, limit: 100 }, requestOptions)) {
+      let email = inv.customer_email ?? "";
+      let name = inv.customer_name ?? null;
+      if ((!email || !name) && inv.customer) {
+        try {
+          const customerId = typeof inv.customer === "string" ? inv.customer : inv.customer.id;
+          const customer = await stripe.customers.retrieve(customerId, {}, requestOptions);
+          if (!("deleted" in customer) || !customer.deleted) {
+            email = email || customer.email || "";
+            name = name || customer.name || null;
+          }
+        } catch {
+          // Skip unrecoverable rows rather than importing an invalid recipient.
+        }
+      }
+      if (!email.includes("@")) continue;
       // Prefer the newest payment_attempt failure code embedded on the invoice
       const invLike = inv as unknown as { last_finalization_error?: { code?: string } };
       const declineCode = invLike.last_finalization_error?.code
@@ -93,9 +209,11 @@ export const liveProvider: StripeProvider = {
       out.push({
         stripeInvoiceId: inv.id,
         stripeCustomerId: typeof inv.customer === "string" ? inv.customer : null,
-        customerEmail: email,
+        customerEmail: email.toLowerCase(),
         customerName: name,
         amountDue: inv.amount_due,
+        amountTotal: inv.total ?? inv.amount_due,
+        amountRemaining: inv.amount_remaining ?? inv.amount_due,
         currency: inv.currency,
         status: inv.status as string,
         dueDate: new Date((inv.due_date ?? inv.created) * 1000),

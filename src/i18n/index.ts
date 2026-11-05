@@ -1,14 +1,15 @@
 import { cookies } from "next/headers";
 import { dict, type DictKey } from "./dict";
+import { LANG_COOKIE, normalizeLang } from "./config";
+import type { Lang } from "./types";
 
-export type Lang = "en" | "zh";
+export type { Lang } from "./types";
 export const LANGS: readonly Lang[] = ["en", "zh"];
-export const LANG_COOKIE = "lang";
 
 /** Server-side: read the language preference cookie (defaults to English). */
 export async function getLang(): Promise<Lang> {
   const store = await cookies();
-  return store.get(LANG_COOKIE)?.value === "zh" ? "zh" : "en";
+  return normalizeLang(store.get(LANG_COOKIE)?.value);
 }
 
 /** Create a translator bound to a language, with {param} interpolation. */

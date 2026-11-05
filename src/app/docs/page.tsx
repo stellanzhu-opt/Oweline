@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BookOpen, CircleHelp, Clock3, FileText, ShieldCheck, Zap } from "lucide-react";
+import { ArrowRight, BookOpen, Clock3, CreditCard, FileText, Mail, ShieldCheck, Zap } from "lucide-react";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { Badge, Card } from "@/components/ui";
@@ -9,15 +9,15 @@ import { getLang } from "@/i18n";
 
 export const metadata: Metadata = {
   title: "Documentation",
-  description: "Learn how ChargeRecover connects to Stripe, classifies failures, configures dunning rules and sends approval-first recovery follow-ups.",
+  description: "Learn how Oweline connects to Stripe, classifies failures, configures dunning rules and sends approval-first recovery follow-ups.",
 };
 
-const GROUP_ICONS = [Zap, CircleHelp, FileText, BookOpen, ShieldCheck];
+const GROUP_ICONS = [Zap, CreditCard, BookOpen, FileText, Mail, ShieldCheck];
 
 export default async function DocsPage() {
   const lang = await getLang();
   const groups = docs[lang];
-  const heading = lang === "zh" ? "ChargeRecover 使用文档" : "ChargeRecover documentation";
+  const heading = lang === "zh" ? "Oweline 使用文档" : "Oweline documentation";
   const description = lang === "zh" ? "从连接 Stripe 到审批发送，快速找到每个工作流的准确说明。" : "From connecting Stripe to approving a send, find an accurate explanation of every workflow.";
   return (
     <div className="min-h-screen bg-background">

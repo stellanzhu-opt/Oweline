@@ -30,6 +30,21 @@ const TONE_OPENING: Record<Tone, string> = {
   final: "This is a final reminder before we pause work and escalate this invoice internally.",
 };
 
+function safeHttpsOrLocalLink(value: string | null, appUrl = process.env.NEXT_PUBLIC_APP_URL): string {
+  if (!value) return "#";
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:") return escapeHtml(url.toString());
+    if (url.protocol === "http:" && appUrl) {
+      const app = new URL(appUrl);
+      if (app.protocol === "http:" && url.origin === app.origin) return escapeHtml(url.toString());
+    }
+  } catch {
+    // Invalid or relative URLs are not allowed in outbound email.
+  }
+  return "#";
+}
+
 /** Category-aware call to action: what we ask for depends on WHY payment failed. */
 function ctaForCategory(category: string, tone: Tone): string {
   switch (category) {
@@ -46,17 +61,20 @@ function ctaForCategory(category: string, tone: Tone): string {
 export function buildDunningEmail(input: DunningEmailInput): { subject: string; html: string } {
   const amount = formatUsd(input.amountDueCents);
   const due = input.dueDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const safeBrandForSubject = input.brandName.replace(/[\r\n]+/g, " ").trim().slice(0, 80) || "your billing team";
+  const invoiceRef = input.invoiceRef.replace(/[\r\n]+/g, " ").trim().slice(0, 120);
   // Plain-text subject keeps raw values; HTML body gets escaped ones.
   const subject =
     input.tone === "final"
-      ? `Final reminder: Invoice ${input.invoiceRef} (${amount}) is past due`
-      : `Reminder: Invoice ${input.invoiceRef} (${amount}) ${input.tone === "firm" ? "is past due" : "from " + input.brandName}`;
+      ? `Final reminder: Invoice ${invoiceRef} (${amount}) is past due`
+      : `Reminder: Invoice ${invoiceRef} (${amount}) ${input.tone === "firm" ? "is past due" : "from " + safeBrandForSubject}`;
 
   const brand = escapeHtml(input.brandName);
   const name = escapeHtml(input.customerName ?? "there");
-  const ref = escapeHtml(input.invoiceRef);
+  const ref = escapeHtml(invoiceRef);
   const category = escapeHtml(input.category.replace("_", " "));
-  const link = escapeHtml(input.hostedUrl ?? "#");
+  const link = safeHttpsOrLocalLink(input.hostedUrl);
+  const unsubscribeLink = safeHttpsOrLocalLink(input.unsubscribeUrl);
 
   const html = `
 <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#111;background:#ffffff;padding:24px;border-radius:12px">
@@ -74,8 +92,8 @@ export function buildDunningEmail(input: DunningEmailInput): { subject: string; 
   </p>
   <p style="color:#555;font-size:13px">If you have already paid or arranged payment, please disregard this message — or reply directly and it will reach ${brand} immediately.</p>
   <hr style="border:none;border-top:1px solid #eee;margin:24px 0" />
-  <p style="color:#6b7280;font-size:12px">This reminder was sent on behalf of ${brand} via ChargeRecover.
-  <a href="${input.unsubscribeUrl}" style="color:#6b7280">Unsubscribe from payment reminders</a>.</p>
+  <p style="color:#6b7280;font-size:12px">This reminder was sent on behalf of ${brand} via Oweline.
+  <a href="${unsubscribeLink}" style="color:#6b7280">Unsubscribe from payment reminders</a>.</p>
 </div>`.trim();
 
   return { subject, html };

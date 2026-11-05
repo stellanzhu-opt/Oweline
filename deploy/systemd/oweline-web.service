@@ -1,0 +1,38 @@
+[Unit]
+Description=Oweline Next.js web
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=oweline
+Group=oweline
+WorkingDirectory=/opt/oweline/current
+EnvironmentFile=/etc/oweline/web.env
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=127.0.0.1
+Environment=NODE_OPTIONS=--max-old-space-size=640
+Environment=PATH=/opt/oweline/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/oweline/node/bin/node /opt/oweline/current/server.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+LimitNOFILE=65535
+# Hard memory ceiling for a 2 GiB host that also runs PostgreSQL. The heap
+# limit above is 640 MB; the cgroup limit stops a runaway request from
+# pushing the kernel into swap and starving the database.
+MemoryHigh=520M
+MemoryMax=700M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/oweline
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=oweline-web
+
+[Install]
+WantedBy=multi-user.target

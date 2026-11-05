@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { bucketAging, isDigestDue } from "@/lib/reports/weekly-digest";
+
+const DAY = 86_400_000;
+const now = new Date("2026-06-30T00:00:00.000Z");
+
+describe("isDigestDue", () => {
+  it("is due when never sent", () => {
+    expect(isDigestDue(null, now)).toBe(true);
+  });
+  it("is not due within 7 days", () => {
+    expect(isDigestDue(new Date(now.getTime() - 6 * DAY), now)).toBe(false);
+  });
+  it("is due at exactly 7 days", () => {
+    expect(isDigestDue(new Date(now.getTime() - 7 * DAY), now)).toBe(true);
+  });
+  it("honours a custom interval", () => {
+    expect(isDigestDue(new Date(now.getTime() - 3 * DAY), now, 3)).toBe(true);
+  });
+});
+
+describe("bucketAging", () => {
+  it("splits overdue invoices into three buckets", () => {
+    const result = bucketAging(now, [
+      { dueDate: new Date(now.getTime() - 10 * DAY), amountRemaining: 1000 },
+      { dueDate: new Date(now.getTime() - 45 * DAY), amountRemaining: 2000 },
+      { dueDate: new Date(now.getTime() - 90 * DAY), amountRemaining: 3000 },
+    ]);
+    expect(result).toEqual({ totalCents: 6000, aging: { d0_30: 1000, d31_60: 2000, d61plus: 3000 } });
+  });
+
+  it("puts exactly 30 and 60 days in the lower buckets", () => {
+    const result = bucketAging(now, [
+      { dueDate: new Date(now.getTime() - 30 * DAY), amountRemaining: 100 },
+      { dueDate: new Date(now.getTime() - 60 * DAY), amountRemaining: 200 },
+    ]);
+    expect(result.aging).toEqual({ d0_30: 100, d31_60: 200, d61plus: 0 });
+  });
+
+  it("handles an empty portfolio", () => {
+    expect(bucketAging(now, [])).toEqual({ totalCents: 0, aging: { d0_30: 0, d31_60: 0, d61plus: 0 } });
+  });
+});

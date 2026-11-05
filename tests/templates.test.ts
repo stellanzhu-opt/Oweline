@@ -39,4 +39,25 @@ describe("buildDunningEmail injection guard", () => {
     expect(html).toContain("Hi Ada,");
     expect(html).toContain("$125.00");
   });
+
+  it("strips dangerous invoice and unsubscribe URL schemes", () => {
+    const { html } = buildDunningEmail({
+      ...base,
+      hostedUrl: "javascript:alert(1)",
+      unsubscribeUrl: "data:text/html,<script>alert(1)</script>",
+    });
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("data:text/html");
+  });
+
+  it("removes CRLF from subject fields", () => {
+    const { subject } = buildDunningEmail({
+      ...base,
+      brandName: "Demo Co\r\nBcc: victim@example.com",
+      invoiceRef: "#0001\nX-Injected: yes",
+      tone: "friendly",
+    });
+    expect(subject).not.toContain("\r");
+    expect(subject).not.toContain("\n");
+  });
 });

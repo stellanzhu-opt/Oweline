@@ -1,0 +1,32 @@
+import type { DictKey } from "@/i18n";
+
+/** Shared error-key mapping for all Settings sub-pages. */
+export const ERROR_KEYS: Record<string, DictKey> = {
+  mock_only: "st.errorMockOnly",
+  oauth_state: "st.errorOauthState",
+  oauth_failed: "st.errorOauthFailed",
+  oauth_account_in_use: "st.errorOauthAccountInUse",
+  oauth_connection_limit: "st.errorOauthConnectionLimit",
+  live_only: "st.errorLiveOnly",
+  reply_to_unverified: "st.errorReplyTo",
+  telegram_binding_required: "st.errorTelegramBinding",
+  notification_email_unverified: "st.errorNotificationEmail",
+  slack_invalid: "st.errorSlackInvalid",
+  webhook_url: "st.errorWebhookUrl",
+  webhook_events: "st.errorWebhookEvents",
+  webhook_limit: "st.errorWebhookLimit",
+  byo_empty: "st.errorByoEmpty",
+  byo_too_short: "st.errorByoTooShort",
+  byo_secret_key_rejected: "st.errorByoSecretKey",
+  byo_not_restricted_key: "st.errorByoNotRestricted",
+  byo_auth_failed: "st.errorByoAuthFailed",
+  byo_invoices_scope_missing: "st.errorByoScope",
+  byo_account_already_linked: "st.errorByoLinked",
+  byo_connection_limit: "st.errorByoConnectionLimit",
+  byo_live_confirm: "st.errorByoLiveConfirm",
+  byo_live_key_not_allowed: "st.errorByoLiveKeyNotAllowed",
+  byo_test_key_not_allowed: "st.errorByoTestKeyNotAllowed",
+  simulate_already_connected: "st.errorSimulateAlreadyConnected",
+  simulate_account_conflict: "st.errorSimulateAccountConflict",
+  not_connected: "st.errorNotConnected",
+};

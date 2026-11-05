@@ -1,4 +1,4 @@
-import { eq, and, gte, desc } from "drizzle-orm";
+import { eq, and, gte, desc, isNotNull, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { stripeConnections, invoices, customers, paymentFailures } from "@/db/schema";
 import type { StripeProvider, HistoricalInvoice } from "./provider";
@@ -10,6 +10,11 @@ export const mockProvider: StripeProvider = {
     const rows = await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.connectionId, connectionId));
     await db.update(stripeConnections).set({ lastSyncAt: new Date() }).where(eq(stripeConnections.id, connectionId));
     return { synced: rows.length };
+  },
+  async getInvoiceStatus(connectionId: string, invoiceId: string) {
+    const [row] = await db.select({ status: invoices.status, disputeOpen: invoices.disputeOpen }).from(invoices)
+      .where(and(eq(invoices.connectionId, connectionId), eq(invoices.stripeInvoiceId, invoiceId))).limit(1);
+    return row ?? null;
   },
   /**
    * Mock historical import: derives from the deterministic demo seed (same rows
@@ -32,6 +37,8 @@ export const mockProvider: StripeProvider = {
       customerEmail: cust.email,
       customerName: cust.name,
       amountDue: inv.amountDue,
+      amountTotal: inv.amountTotal,
+      amountRemaining: inv.amountRemaining,
       currency: inv.currency,
       status: inv.status,
       dueDate: inv.dueDate,
@@ -42,28 +49,82 @@ export const mockProvider: StripeProvider = {
   },
 };
 
-/** Simulate a completed Connect OAuth authorization (mock mode). Upsert: signup
- * orgs start with a disconnected row, but never silently update 0 rows. */
-export async function simulateConnect(orgId: string) {
+export function mockAccountIdForOrg(orgId: string): string {
+  return `acct_sim_${orgId.replace(/[^a-zA-Z0-9]/g, "")}`;
+}
+
+export type SimulateConnectResult =
+  | { ok: true; connectionId: string }
+  | { ok: false; reason: "already_connected" | "account_conflict" };
+
+/**
+ * Activate the org's unused signup placeholder. Existing business connections
+ * are never overwritten, and each org gets a synthetic account id that cannot
+ * collide with another tenant under the global account-id uniqueness rule.
+ */
+export async function simulateConnect(
+  orgId: string,
+): Promise<SimulateConnectResult> {
+  const [active] = await db
+    .select({ id: stripeConnections.id })
+    .from(stripeConnections)
+    .where(and(
+      eq(stripeConnections.orgId, orgId),
+      eq(stripeConnections.status, "active"),
+      isNotNull(stripeConnections.stripeAccountId),
+    ))
+    .limit(1);
+  if (active) return { ok: false, reason: "already_connected" };
+
   const values = {
     status: "active",
-    stripeAccountId: "acct_1DemoMerchant",
+    stripeAccountId: mockAccountIdForOrg(orgId),
     scope: "read_only",
     accessTokenEncrypted: encrypt("sk_mock_demo_token"),
   };
-  const [existing] = await db.select({ id: stripeConnections.id }).from(stripeConnections).where(eq(stripeConnections.orgId, orgId)).limit(1);
-  if (existing) {
-    await db.update(stripeConnections).set(values).where(eq(stripeConnections.id, existing.id));
-  } else {
-    await db.insert(stripeConnections).values({ orgId, ...values });
+
+  const [placeholder] = await db
+    .select({ id: stripeConnections.id })
+    .from(stripeConnections)
+    .where(and(
+      eq(stripeConnections.orgId, orgId),
+      eq(stripeConnections.status, "disconnected"),
+      isNull(stripeConnections.stripeAccountId),
+    ))
+    .orderBy(desc(stripeConnections.createdAt))
+    .limit(1);
+
+  try {
+    if (placeholder) {
+      const [updated] = await db
+        .update(stripeConnections)
+        .set(values)
+        .where(eq(stripeConnections.id, placeholder.id))
+        .returning({ id: stripeConnections.id });
+      if (updated) return { ok: true, connectionId: updated.id };
+    }
+
+    const [inserted] = await db
+      .insert(stripeConnections)
+      .values({ orgId, ...values })
+      .returning({ id: stripeConnections.id });
+    return { ok: true, connectionId: inserted.id };
+  } catch {
+    return { ok: false, reason: "account_conflict" };
   }
 }
 
-export async function simulateDisconnect(orgId: string) {
+export async function simulateDisconnect(connectionId: string) {
   await db
     .update(stripeConnections)
-    .set({ status: "disconnected", accessTokenEncrypted: null })
-    .where(eq(stripeConnections.orgId, orgId));
+    .set({
+      status: "disconnected",
+      stripeAccountId: null,
+      accessTokenEncrypted: null,
+      webhookSecretEncrypted: null,
+      scope: null,
+    })
+    .where(eq(stripeConnections.id, connectionId));
 }
 
 /** Build a realistic Stripe event payload from a random open invoice of THIS org. */
@@ -74,22 +135,30 @@ export async function buildSimulatedEvent(kind: "payment_failed" | "invoice_paid
       status: invoices.status,
       disputeOpen: invoices.disputeOpen,
       customerId: customers.stripeCustomerId,
+      connectionAccountId: stripeConnections.stripeAccountId,
     })
     .from(invoices)
     .innerJoin(customers, eq(customers.id, invoices.customerId))
     .innerJoin(stripeConnections, eq(stripeConnections.id, invoices.connectionId))
-    .where(and(eq(invoices.status, "open"), eq(invoices.disputeOpen, false), eq(stripeConnections.orgId, orgId)));
+    .where(and(
+      eq(invoices.status, "open"),
+      eq(invoices.disputeOpen, false),
+      eq(stripeConnections.orgId, orgId),
+      eq(stripeConnections.status, "active"),
+      isNotNull(stripeConnections.stripeAccountId),
+    ));
   if (rows.length === 0) return null;
   const inv = rows[Math.floor(Math.random() * rows.length)];
+  if (!inv.connectionAccountId) return null;
   const eventId = `evt_sim_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   if (kind === "invoice_paid") {
-    return { id: eventId, type: "invoice.paid", account: "acct_1DemoMerchant", data: { object: { id: inv.invoiceId, customer: inv.customerId, amount_paid: 0 } } };
+    return { id: eventId, type: "invoice.paid", account: inv.connectionAccountId, data: { object: { id: inv.invoiceId, customer: inv.customerId, amount_paid: 0 } } };
   }
   const codes = ["generic_decline", "insufficient_funds", "expired_card", "do_not_honor", "card_lost"];
   return {
     id: eventId,
     type: "invoice.payment_failed",
-    account: "acct_1DemoMerchant",
+    account: inv.connectionAccountId,
     data: { object: { id: inv.invoiceId, customer: inv.customerId, decline_code: codes[Math.floor(Math.random() * codes.length)] } },
   };
 }

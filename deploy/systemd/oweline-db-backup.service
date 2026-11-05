@@ -1,0 +1,23 @@
+[Unit]
+Description=Oweline encrypted PostgreSQL backup to OSS
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=/etc/oweline/backup.env
+Environment=PATH=/usr/pgsql-16/bin:/opt/oweline/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/oweline/bin/backup-db.sh
+TimeoutStartSec=1800
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ReadWritePaths=/var/lib/oweline
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=oweline-db-backup
+OnFailure=oweline-db-backup-alert@%i.service

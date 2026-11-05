@@ -1,163 +1,11 @@
 import type { Lang } from "@/i18n";
 
 type Section = { heading: string; paragraphs: string[] };
-type DocItem = { slug: string; title: string; summary: string; minutes: number; sections: Section[] };
-type DocGroup = { id: string; title: string; description: string; items: DocItem[] };
 type Playbook = { slug: string; category: string; title: string; summary: string; minutes: number; date: string; sections: Section[] };
 type Changelog = { version: string; date: string; title: string; summary: string; sections: Section[] };
 
-export const docs: Record<Lang, DocGroup[]> = {
-  en: [
-    {
-      id: "getting-started", title: "Getting started", description: "Connect Stripe and run your first controlled recovery workflow.",
-      items: [
-        { slug: "what-is-chargerecover", title: "What is ChargeRecover?", summary: "The product in one page: Stripe data, failure triage, approval-first follow-up and recovery attribution.", minutes: 3, sections: [
-          { heading: "A recovery layer, not an invoicing system", paragraphs: ["ChargeRecover reads invoice and payment-failure data from Stripe. It does not create invoices, move money or replace your billing system.", "The product turns a failed payment into a reviewable workflow: classify the reason, choose a cadence, draft the message, approve it and attribute any later recovery."] },
-          { heading: "What stays under your control", paragraphs: ["Approval is required by default. The system creates drafts and queues them; your team decides what reaches a customer.", "You can later delegate auto-send one failure category at a time after reviewing its performance."] },
-        ] },
-        { slug: "connect-stripe", title: "Connect Stripe", summary: "What the OAuth flow requests and how to verify the connection.", minutes: 4, sections: [
-          { heading: "Read-only access", paragraphs: ["The Stripe Connect flow requests read-only invoice, customer and payment data. ChargeRecover never requests a payment or payout action.", "In the local demo build, use the mock connect button in Settings to exercise the same connection state without an external Stripe account."] },
-          { heading: "After connecting", paragraphs: ["Run Sync now from Overview or wait for the scheduled reconciliation job. The dashboard will show invoices, aging, failure categories and recovery attribution."] },
-        ] },
-        { slug: "first-recovery", title: "Your first recovery", summary: "A safe path from demo failure to approved outbox message.", minutes: 5, sections: [
-          { heading: "Generate a scenario", paragraphs: ["Use Developer controls on Overview to simulate a failed payment. The event goes through the same provider boundary used by the live integration."] },
-          { heading: "Run the cycle", paragraphs: ["Run the dunning cycle. Rules create events, pause checks run, and approval-required messages enter the queue. Approve one in Approvals, then inspect the rendered email in Outbox."] },
-        ] },
-      ],
-    },
-    {
-      id: "failure-handling", title: "Failure handling", description: "Understand decline codes and the action each category deserves.",
-      items: [
-        { slug: "decline-codes", title: "Decline code basics", summary: "How Stripe codes become four actionable recovery categories.", minutes: 4, sections: [
-          { heading: "The four categories", paragraphs: ["Soft declines often indicate insufficient funds or a temporary issuer issue. Expired cards need updated payment details. Hard declines need a new payment method and should not be retried blindly. Invoice unpaid means a hosted invoice reached its due state without payment."] },
-          { heading: "Why classification matters", paragraphs: ["A hard decline and an insufficient-funds event should not receive the same email. Classification changes the cadence, tone, retry recommendation and approval threshold."] },
-        ] },
-        { slug: "retry-logic", title: "Retry logic", summary: "Where Stripe's retries end and your follow-up begins.", minutes: 3, sections: [
-          { heading: "Do not duplicate Stripe", paragraphs: ["ChargeRecover does not pretend to be a second retry engine. It observes Stripe's attempt history and uses follow-up when a retry is unlikely to help or has already failed."] },
-          { heading: "Attribution", paragraphs: ["A payment resolved by Stripe's retry engine is marked stripe_auto. A payment resolved after an approved follow-up is marked our_flow. Dashboard percentages use those labels."] },
-        ] },
-      ],
-    },
-    {
-      id: "dunning-rules", title: "Dunning rules", description: "Configure timing, tone, recipients and approval requirements.",
-      items: [
-        { slug: "cadence-basics", title: "Cadence basics", summary: "The default Day 0 / 7 / 14 / 30 sequence and when to change it.", minutes: 5, sections: [
-          { heading: "Start conservative", paragraphs: ["The default templates keep early messages short and informational. Firmer language and final notices require more evidence and, by default, human approval."] },
-          { heading: "Pause conditions", paragraphs: ["The engine pauses when an invoice is paid or void, a dispute is active, the customer unsubscribes, the recipient hit the 24-hour frequency cap, or a promise-to-pay date is still in the future."] },
-        ] },
-        { slug: "approval-queue", title: "Approval queue", summary: "Review, skip, hold and batch-approve without losing invoice-level safety.", minutes: 4, sections: [
-          { heading: "What approval means", paragraphs: ["Approval moves an event into the send path. It does not bypass payment, dispute, unsubscribe or frequency checks; those are evaluated again at send time."] },
-          { heading: "Batch approval", paragraphs: ["Batch actions are grouped by tone and still run per-invoice pause checks. This reduces queue pileup without ignoring account-level safety."] },
-        ] },
-      ],
-    },
-    {
-      id: "channels", title: "Channels", description: "Email, Telegram and the status of additional delivery channels.",
-      items: [
-        { slug: "email-setup", title: "Email setup", summary: "Mock outbox versus live Resend delivery.", minutes: 4, sections: [
-          { heading: "Mock mode", paragraphs: ["Mock mode writes the fully rendered email to the local outbox. No external message is sent. Use this to review copy, personalization and unsubscribe links."] },
-          { heading: "Live mode", paragraphs: ["Live mode sends through Resend with a verified domain. The brand name, Reply-To and unsubscribe URL are applied by the provider adapter."] },
-        ] },
-        { slug: "telegram-setup", title: "Telegram setup", summary: "Use internal Telegram alerts for high-priority failures.", minutes: 3, sections: [
-          { heading: "Internal, not customer-facing", paragraphs: ["Telegram is used for internal finance notifications. Customer emails remain the primary collection channel in the current release."] },
-          { heading: "Notification routing", paragraphs: ["Create a notification target in Settings. Large failures and approval digests can be routed to the configured chat."] },
-        ] },
-      ],
-    },
-    {
-      id: "billing-security", title: "Billing & security", description: "Trials, plans, data boundaries and export behavior.",
-      items: [
-        { slug: "plans-and-trial", title: "Plans and trial", summary: "How the 14-day trial and read-only state work.", minutes: 3, sections: [
-          { heading: "Trial", paragraphs: ["New accounts start with full access for 14 days without a card. When the trial expires, the workspace becomes read-only until a paid plan is selected."] },
-          { heading: "Plan limits", paragraphs: ["Paid plans differ by monthly invoice volume, rule count, advanced routing and operational support. Core recovery features are available on every paid tier."] },
-        ] },
-        { slug: "data-isolation", title: "Data isolation", summary: "How organization scoping protects multi-client workspaces.", minutes: 4, sections: [
-          { heading: "Query scope", paragraphs: ["Invoices are reached through organization-owned Stripe connections. Rules and outbox rows are filtered directly by organization id. Actions re-check ownership before mutation."] },
-          { heading: "Sharing", paragraphs: ["Audit reports use random tokens and contain aggregate health summaries. Dashboard routes require an authenticated session."] },
-        ] },
-        { slug: "export-and-delete", title: "Export and delete", summary: "CSV export, suppression list and data-retention expectations.", minutes: 3, sections: [
-          { heading: "Export", paragraphs: ["Invoice CSV export is organization-scoped and neutralizes spreadsheet formula prefixes. Dashboard queries never cross organization boundaries."] },
-          { heading: "Deletion", paragraphs: ["Production deletion and retention policies require legal review before launch. The current local build preserves data in .pgdata for review."] },
-        ] },
-      ],
-    },
-  ],
-  zh: [
-    {
-      id: "getting-started", title: "快速开始", description: "连接 Stripe，并完成第一条可控回款流程。",
-      items: [
-        { slug: "what-is-chargerecover", title: "ChargeRecover 是什么？", summary: "一页理解产品：Stripe 数据、失败分类、审批优先跟进与回款归因。", minutes: 3, sections: [
-          { heading: "回款层，不是开票系统", paragraphs: ["ChargeRecover 读取 Stripe 中的发票与失败付款数据。它不会创建发票、移动资金，也不替代你的账单系统。", "产品把失败付款转成可审核流程：识别原因、选择节奏、生成草稿、人工审批，并对后续回款进行归因。"] },
-          { heading: "哪些控制权始终属于你", paragraphs: ["默认必须审批。系统只生成草稿并加入队列，由团队决定什么内容可以发给客户。", "只有在某类失败的表现经过验证后，你才可以逐类授权自动发送。"] },
-        ] },
-        { slug: "connect-stripe", title: "连接 Stripe", summary: "了解 OAuth 权限范围以及如何确认连接状态。", minutes: 4, sections: [
-          { heading: "只读权限", paragraphs: ["Stripe Connect 流程只请求发票、客户与付款数据读取权限。ChargeRecover 不会请求付款或提现操作。", "本地演示版本可在设置页使用模拟连接按钮，无需外部 Stripe 账号即可体验相同状态。"] },
-          { heading: "连接之后", paragraphs: ["在总览页点击立即同步，或等待定时对账任务。仪表盘会显示发票、账龄、失败分类和回款归因。"] },
-        ] },
-        { slug: "first-recovery", title: "第一条回款流程", summary: "从模拟失败到审批发件箱的安全路径。", minutes: 5, sections: [
-          { heading: "生成场景", paragraphs: ["在总览页使用开发者控制模拟付款失败。事件会经过与真实集成相同的 provider 边界。"] },
-          { heading: "运行催收周期", paragraphs: ["运行催收周期。规则会生成事件，暂停条件会执行，需要审批的内容进入队列。批准一条后，在发件箱中查看完整渲染邮件。"] },
-        ] },
-      ],
-    },
-    {
-      id: "failure-handling", title: "失败处理", description: "理解拒付码，以及每类失败真正需要的动作。",
-      items: [
-        { slug: "decline-codes", title: "拒付码基础", summary: "Stripe 拒付码如何映射成四类可执行分类。", minutes: 4, sections: [
-          { heading: "四类失败", paragraphs: ["软拒付通常由余额不足或发卡行临时问题导致。过期卡需要更新支付信息。硬拒付需要新支付方式，不能盲目重试。未付发票表示托管发票已到期但尚未支付。"] },
-          { heading: "为什么分类重要", paragraphs: ["硬拒付与余额不足不应该收到同一封邮件。分类会改变节奏、语气、重试建议和审批阈值。"] },
-        ] },
-        { slug: "retry-logic", title: "重试逻辑", summary: "Stripe 重试在哪里结束，人工跟进从哪里开始。", minutes: 3, sections: [
-          { heading: "不重复 Stripe", paragraphs: ["ChargeRecover 不是第二套重试引擎。它观察 Stripe 的尝试历史，并在重试不太可能有效或已经失败后启动跟进。"] },
-          { heading: "归因", paragraphs: ["由 Stripe 重试解决的付款标记为 stripe_auto；审批跟进后解决的付款标记为 our_flow。仪表盘使用这些标记计算比例。"] },
-        ] },
-      ],
-    },
-    {
-      id: "dunning-rules", title: "催收规则", description: "配置时间、语气、收件人和审批要求。",
-      items: [
-        { slug: "cadence-basics", title: "催收节奏基础", summary: "默认 Day 0 / 7 / 14 / 30 流程以及何时调整。", minutes: 5, sections: [
-          { heading: "从保守策略开始", paragraphs: ["默认模板让早期消息简短、信息明确。更强硬的语气和最终通知需要更多证据，并默认需要人工审批。"] },
-          { heading: "暂停条件", paragraphs: ["发票已付或作废、存在争议、客户退订、24 小时内触达频率超限，或承诺付款日期仍在未来时，引擎会暂停。"] },
-        ] },
-        { slug: "approval-queue", title: "审批队列", summary: "审核、跳过、暂缓与批量批准，同时保留发票级安全检查。", minutes: 4, sections: [
-          { heading: "审批意味着什么", paragraphs: ["审批会把事件推进到发送路径，但不会绕过付款、争议、退订或频率检查；发送时这些条件会再次验证。"] },
-          { heading: "批量批准", paragraphs: ["批量操作按语气分组，但仍逐张发票执行暂停检查。这样可以减少堆积，同时不忽略账户级安全条件。"] },
-        ] },
-      ],
-    },
-    {
-      id: "channels", title: "触达通道", description: "邮件、Telegram 以及其他通道的最新状态。",
-      items: [
-        { slug: "email-setup", title: "邮件设置", summary: "模拟发件箱与 Resend 真实发送的区别。", minutes: 4, sections: [
-          { heading: "模拟模式", paragraphs: ["模拟模式会把完整渲染的邮件写入本地发件箱，不会发送外部消息。适合审核文案、个性化与退订链接。"] },
-          { heading: "真实模式", paragraphs: ["真实模式通过已验证域名的 Resend 发送。品牌名、Reply-To 和退订链接由 provider adapter 应用。"] },
-        ] },
-        { slug: "telegram-setup", title: "Telegram 设置", summary: "使用内部 Telegram 提醒处理高优先级失败。", minutes: 3, sections: [
-          { heading: "内部通知，不面向客户", paragraphs: ["Telegram 用于内部财务提醒。当前版本中，客户邮件仍是主要催收通道。"] },
-          { heading: "通知路由", paragraphs: ["在设置页创建通知目标。大额失败与审批摘要可发送到配置的聊天。"] },
-        ] },
-      ],
-    },
-    {
-      id: "billing-security", title: "账单与安全", description: "试用、套餐、数据边界与导出行为。",
-      items: [
-        { slug: "plans-and-trial", title: "套餐与试用", summary: "14 天试用与只读状态如何工作。", minutes: 3, sections: [
-          { heading: "试用", paragraphs: ["新账号无需信用卡即可完整访问 14 天。试用结束后，工作区转为只读，直到选择付费套餐。"] },
-          { heading: "套餐限制", paragraphs: ["付费档差异主要在于月开票规模、规则数量、高级路由与运营支持。所有付费档都包含核心回款能力。"] },
-        ] },
-        { slug: "data-isolation", title: "数据隔离", summary: "组织级作用域如何保护多客户工作区。", minutes: 4, sections: [
-          { heading: "查询范围", paragraphs: ["发票通过组织拥有的 Stripe 连接访问；规则和发件箱直接按组织 ID 过滤。所有操作在变更前都会重新校验归属。"] },
-          { heading: "分享", paragraphs: ["审计报告使用随机 token，仅包含聚合健康摘要。后台路由必须登录后才能访问。"] },
-        ] },
-        { slug: "export-and-delete", title: "导出与删除", summary: "CSV 导出、抑制列表与数据保留预期。", minutes: 3, sections: [
-          { heading: "导出", paragraphs: ["发票 CSV 导出限定在当前组织，并对电子表格公式前缀进行中和。后台查询不会跨越组织边界。"] },
-          { heading: "删除", paragraphs: ["生产环境的删除与保留策略需要在上线前完成法务确认。当前本地版本将数据保存在 .pgdata 中供审核。"] },
-        ] },
-      ],
-    },
-  ],
-};
+export { docs } from "./docs";
+
 
 export const playbooks: Record<Lang, Playbook[]> = {
   en: [
@@ -248,7 +96,7 @@ export const changelog: Record<Lang, Changelog[]> = {
 export const INTERGRATIONS_COPY = {
   en: {
     badge: "Integrations",
-    title: "Connect ChargeRecover to your finance stack",
+    title: "Connect Oweline to your finance stack",
     description: "Stripe is the source of truth. Email and Telegram move the work. Every additional integration is labeled with its real availability.",
     cta: "Connect Stripe",
     docs: "Read the docs",
@@ -257,10 +105,10 @@ export const INTERGRATIONS_COPY = {
     statusRoadmap: "Roadmap",
     cards: [
       { name: "Stripe", description: "Invoices, customers, payment failures, Connect OAuth and signed webhooks.", status: "Available" },
-      { name: "Resend", description: "Transactional email delivery with verified domains, Reply-To and unsubscribe links.", status: "Available in local mode" },
+      { name: "Resend", description: "Managed transactional email with verified domains, Reply-To and unsubscribe links. Production merchant sending remains subject to provider policy approval.", status: "Available" },
       { name: "Telegram", description: "Internal alerts for high-value failures and approval activity.", status: "Available" },
       { name: "WhatsApp Business", description: "Customer-facing recovery messages through approved templates.", status: "Roadmap" },
-      { name: "Slack", description: "Approval digest and recovery alerts for finance channels.", status: "Roadmap" },
+      { name: "Slack", description: "Approval digest and recovery alerts for finance channels on Growth and above.", status: "Available" },
       { name: "API", description: "Programmatic access for custom reporting and workflow integration.", status: "Roadmap" },
     ],
     securityTitle: "What every ingestion path must preserve",
@@ -270,7 +118,7 @@ export const INTERGRATIONS_COPY = {
   },
   zh: {
     badge: "集成",
-    title: "把 ChargeRecover 接入你的财务工具栈",
+    title: "把 Oweline 接入你的财务工具栈",
     description: "Stripe 是数据源，邮件与 Telegram 负责推进工作。每一个新增集成都如实标注当前可用状态。",
     cta: "连接 Stripe",
     docs: "阅读文档",
@@ -279,10 +127,10 @@ export const INTERGRATIONS_COPY = {
     statusRoadmap: "路线图",
     cards: [
       { name: "Stripe", description: "发票、客户、失败付款、Connect OAuth 与签名 Webhook。", status: "可用" },
-      { name: "Resend", description: "通过已验证域名发送事务邮件，支持 Reply-To 与退订链接。", status: "本地模式可用" },
+      { name: "Resend", description: "通过已验证域名发送托管事务邮件，支持 Reply-To 与退订链接；生产商户发送仍受供应商政策审核门禁约束。", status: "可用" },
       { name: "Telegram", description: "大额失败与审批活动的内部提醒。", status: "可用" },
       { name: "WhatsApp Business", description: "通过已审核模板向客户发送回款消息。", status: "路线图" },
-      { name: "Slack", description: "面向财务频道的审批摘要与回款提醒。", status: "路线图" },
+      { name: "Slack", description: "面向 Growth 及以上套餐财务频道的审批摘要与回款提醒。", status: "可用" },
       { name: "API", description: "用于自定义报表与工作流集成的程序化访问。", status: "路线图" },
     ],
     securityTitle: "每条数据入口都必须满足",

@@ -4,7 +4,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * ChargeRecover design system v3
+ * Oweline design system v3
  * Warm paper + Ember primary + Ink navy, with a full light/dark token set.
  * Components must only use semantic tokens for paired background/text colors.
  */

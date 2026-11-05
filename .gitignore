@@ -19,6 +19,7 @@
 
 # production
 /build
+/dist/
 
 # misc
 .DS_Store
@@ -40,12 +41,30 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local PGlite data
+# local PGlite data (including the quarantined copies)
 /.pgdata/
+/.pgdata.corrupt-*/
+/.pgdata.*/
 
 
 # local dev server runtime files
 /.dev-server.log
 /.dev-server.err.log
 /.dev-server.pid
+/dev-server*.log
+/dev-server*.err.log
 
+# local scratch patches and one-off generators
+/*.patch
+/.gen-legal-md.mjs
+
+# deployment secrets (examples are safe to commit)
+/deploy/env/*.env
+
+
+# playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/e2e/.auth/

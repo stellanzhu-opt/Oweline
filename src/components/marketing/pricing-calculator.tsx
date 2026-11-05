@@ -1,47 +1,57 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ArrowRight, Check, Minus, Sparkles } from "lucide-react";
 import { Badge, Button, Card } from "@/components/ui";
 import { PRICING_COPY } from "@/content/pricing";
 import type { Lang } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { PAID_TIER_IDS, type PaidTierId } from "@/lib/plans/gating";
+import {
+  CATALOG,
+  CYCLES,
+  savings,
+  vsQuarterly,
+  type Cycle,
+} from "@/lib/billing/catalog";
 
-type TierId = "starter" | "growth" | "scale";
-
-const TIERS: { id: TierId; price: number }[] = [
-  { id: "starter", price: 49 },
-  { id: "growth", price: 119 },
-  { id: "scale", price: 249 },
-];
+const DEFAULT_CYCLE: Cycle = "quarter";
 
 export function PricingCalculator({ lang }: { lang: Lang }) {
   const copy = PRICING_COPY[lang];
   const [volume, setVolume] = useState(80_000);
-  const recommended: TierId = volume <= 40_000 ? "starter" : volume <= 200_000 ? "growth" : "scale";
+  const [cycle, setCycle] = useState<Cycle>(DEFAULT_CYCLE);
+  const cycleGroupId = useId();
+  const recommended: PaidTierId = volume <= 40_000 ? "starter" : volume <= 200_000 ? "growth" : "scale";
+
+  const usd = useMemo(
+    () => new Intl.NumberFormat(lang === "zh" ? "zh-CN" : "en-US", {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }),
+    [lang],
+  );
 
   const comparison = useMemo(() => [
-    { label: copy.features.volume, values: ["$40k", "$200k", "$1M"] },
-    { label: copy.features.invoices, values: [true, true, true] },
-    { label: copy.features.triage, values: [true, true, true] },
-    { label: copy.features.cadence, values: [true, true, true] },
+    { label: copy.features.volume, values: ["$40k", "$200k", copy.values.customVolume] },
+    { label: copy.features.conditions, values: [false, true, true] },
+    { label: copy.features.domain, values: [false, copy.values.oneDomain, copy.values.threeDomains] },
+    { label: copy.features.mailboxes, values: [false, copy.values.oneMailbox, copy.values.threeMailboxes] },
+    { label: copy.features.smtp, values: [false, copy.values.inviteOnly, copy.values.inviteOnly] },
+    { label: copy.features.byoEsp, values: [false, false, copy.values.contractOnly] },
+    { label: copy.features.connections, values: [copy.values.oneAccount, copy.values.threeAccounts, copy.values.tenAccounts] },
+    { label: copy.features.recipients, values: [copy.values.threeRecipients, copy.values.tenRecipients, copy.values.twentyRecipients] },
+    { label: copy.features.slack, values: [false, true, true] },
+    { label: copy.features.reportExport, values: [false, true, true] },
+    { label: copy.features.onboarding, values: [false, true, true] },
+    { label: copy.features.review, values: [false, false, true] },
     { label: copy.features.approvals, values: [true, true, true] },
     { label: copy.features.email, values: [true, true, true] },
-    { label: copy.features.telegram, values: [true, true, true] },
     { label: copy.features.csv, values: [true, true, true] },
-    { label: copy.features.rules, values: [copy.values.fourRules, copy.values.unlimitedRules, copy.values.unlimitedRules] },
-    { label: copy.features.routing, values: [false, true, true] },
-    { label: copy.features.domain, values: [false, copy.values.roadmap, copy.values.roadmap] },
-    { label: copy.features.slack, values: [false, copy.values.roadmap, copy.values.roadmap] },
-    { label: copy.features.ai, values: [false, copy.values.roadmap, copy.values.roadmap] },
-    { label: copy.features.api, values: [false, false, copy.values.roadmap] },
-    { label: copy.features.onboarding, values: [copy.values.standard, copy.values.standard, copy.values.priority] },
-    { label: copy.features.priority, values: [false, true, true] },
-    { label: copy.features.branding, values: [false, false, true] },
+    { label: copy.features.delegation, values: [true, true, true] },
   ], [copy]);
-
-  const usd = new Intl.NumberFormat(lang === "zh" ? "zh-CN" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
   return (
     <>
@@ -66,22 +76,115 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
         <div className="mt-2 flex justify-between text-[10px] text-muted-foreground"><span>$10k</span><span>$250k</span><span>$1M</span></div>
       </Card>
 
-      <div className="mt-10 grid gap-5 lg:grid-cols-3">
-        {TIERS.map((tier) => {
-          const selected = tier.id === recommended;
+      <fieldset className="mx-auto mt-10 max-w-3xl">
+        <legend className="sr-only">{copy.cycleTitle}</legend>
+        <div
+          role="radiogroup"
+          aria-labelledby={`${cycleGroupId}-label`}
+          className="grid gap-2 rounded-2xl border border-border bg-card p-2 sm:grid-cols-3"
+        >
+          <span id={`${cycleGroupId}-label`} className="sr-only">{copy.cycleTitle}</span>
+          {CYCLES.map((option) => {
+            const selected = cycle === option;
+            const isDefault = option === DEFAULT_CYCLE;
+            return (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => setCycle(option)}
+                className={cn(
+                  "flex flex-col items-center gap-1 rounded-xl px-4 py-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  selected ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                <span className="font-semibold">{copy.cycles[option]}</span>
+                {option !== "month" && (
+                  <span className={cn("text-[11px]", selected ? "text-primary-foreground/85" : "text-success")}>
+                    {copy.saveOff.replace("{pct}", String(savings("starter", option).pctOff))}
+                  </span>
+                )}
+                {isDefault && !selected && <span className="sr-only">{copy.bestValue}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <p aria-live="polite" className="mt-3 text-center text-xs text-muted-foreground">
+          {copy.refundNote}{" "}
+          <Link href="/refund" className="underline underline-offset-2 hover:text-foreground">
+            {lang === "zh" ? "退款政策" : "Refund Policy"}
+          </Link>
+        </p>
+      </fieldset>
+
+      <div className="mt-8 grid gap-5 lg:grid-cols-3">
+        {PAID_TIER_IDS.map((tierId) => {
+          const selected = tierId === recommended;
+          const salesLed = tierId === "scale";
+          const plan = salesLed ? null : savings(tierId, cycle);
+          const monthly = salesLed ? null : CATALOG[tierId].month;
+          const showSavings = plan && cycle !== "month";
           return (
-            <Card key={tier.id} className={cn("relative flex flex-col p-6 md:p-7", selected && "border-primary/50 ring-2 ring-primary/15")}>
+            <Card key={tierId} className={cn("relative flex flex-col p-6 md:p-7", selected && "border-primary/50 ring-2 ring-primary/15")}>
               {selected && <Badge variant="softPrimary" className="absolute -top-3 left-6 gap-1"><Sparkles className="size-3" />{copy.recommended}</Badge>}
-              <p className="text-lg font-bold capitalize">{tier.id}</p>
-              <p className="mt-1 text-xs font-semibold text-primary">{copy.tiers[tier.id].cap}</p>
-              <div className="mt-5 flex items-end gap-1"><span className="text-4xl font-bold tracking-tight">${tier.price}</span><span className="pb-1 text-sm text-muted-foreground">/mo</span></div>
-              <p className="mt-3 min-h-12 text-sm leading-6 text-muted-foreground">{copy.tiers[tier.id].blurb}</p>
+              <div className="flex items-center justify-between">
+                <p className="text-lg font-bold capitalize">{tierId}</p>
+                {cycle === "year" && !salesLed && <Badge variant="info">{copy.bestValue}</Badge>}
+              </div>
+              <p className="mt-1 text-xs font-semibold text-primary">{copy.tiers[tierId].cap}</p>
+
+              <div className="mt-5 flex items-end gap-2">
+                {salesLed || !plan ? (
+                  <span className="text-3xl font-bold tracking-tight">{copy.values.contactSales}</span>
+                ) : (
+                  <>
+                    <span className="text-4xl font-bold tracking-tight">{usd.format(plan.perMonthCents / 100)}</span>
+                    <span className="pb-1 text-sm text-muted-foreground">{copy.perMonthShort}</span>
+                    {cycle !== "month" && monthly && (
+                      <span className="pb-1 text-sm text-muted-foreground line-through">{usd.format(monthly / 100)}</span>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {showSavings && plan && (
+                <div className="mt-2 space-y-1 text-xs font-medium text-success">
+                  <p>
+                    {cycle === "quarter"
+                      ? `${copy.saveOff.replace("{pct}", String(plan.pctOff))} · ${usd.format(plan.savedTotalCents / 100)}`
+                      : `${copy.saveOff.replace("{pct}", String(plan.pctOff))} · ${usd.format(plan.savedTotalCents / 100)}`}
+                  </p>
+                  {cycle === "year" && (
+                    <>
+                      <p>{copy.monthsFree.replace("{months}", String(plan.freeMonths))}</p>
+                      <p className="text-muted-foreground">
+                        {copy.vsQuarterly.replace("{amount}", usd.format(vsQuarterly(tierId as "starter" | "growth") / 100))}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {!salesLed && plan && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {cycle === "month"
+                    ? `${usd.format(plan.perMonthCents / 100)} ${copy.perMonthShort}`
+                    : cycle === "quarter"
+                      ? copy.billedQuarterly.replace("{amount}", usd.format(plan.perMonthCents * 3 / 100))
+                      : copy.billedAnnually.replace("{amount}", usd.format(plan.perMonthCents * 12 / 100))}
+                </p>
+              )}
+
+              <p className="mt-3 min-h-12 text-sm leading-6 text-muted-foreground">{copy.tiers[tierId].blurb}</p>
               <ul className="mt-6 flex-1 space-y-3 text-sm">
-                {[copy.features.triage, copy.features.cadence, copy.features.approvals, tier.id === "starter" ? copy.values.fourRules : copy.values.unlimitedRules, tier.id === "starter" ? copy.features.email : copy.features.telegram].map((feature) => (
+                {copy.tierBullets[tierId].map((feature) => (
                   <li key={feature} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-success" /><span className="text-muted-foreground">{feature}</span></li>
                 ))}
               </ul>
-              <Link href="/signup" className="mt-7 block"><Button className="w-full">{copy.trialCta}<ArrowRight /></Button></Link>
+              {salesLed
+                ? <a href="mailto:sales@oweline.com?subject=Oweline%20Scale" className="mt-7 block"><Button className="w-full" variant="outline">{copy.values.contactSales}<ArrowRight /></Button></a>
+                : <Link href={`/signup?plan=${tierId}&cycle=${cycle}`} className="mt-7 block"><Button className="w-full">{copy.trialCta}<ArrowRight /></Button></Link>}
               <p className="mt-3 text-center text-[10px] text-muted-foreground">{copy.cancel}</p>
             </Card>
           );
@@ -93,7 +196,7 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
         <div className="mt-8 overflow-x-auto rounded-2xl border border-border bg-card">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="sticky top-0 bg-muted/80 backdrop-blur">
-              <tr><th className="px-5 py-4 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">{lang === "zh" ? "功能" : "Feature"}</th>{TIERS.map((tier) => <th key={tier.id} className="px-5 py-4 text-center text-xs font-bold capitalize">{tier.id}</th>)}</tr>
+              <tr><th className="px-5 py-4 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">{lang === "zh" ? "功能" : "Feature"}</th>{PAID_TIER_IDS.map((tierId) => <th key={tierId} className="px-5 py-4 text-center text-xs font-bold capitalize">{tierId}</th>)}</tr>
             </thead>
             <tbody>
               {comparison.map((row) => (
@@ -120,3 +223,5 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
     </>
   );
 }
+
+

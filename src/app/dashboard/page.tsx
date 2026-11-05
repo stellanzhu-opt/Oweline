@@ -7,9 +7,17 @@ import { eq, and, inArray, sql, desc } from "drizzle-orm";
 import { daysBetween, formatUsd } from "@/lib/utils";
 import { getSessionOrg, getOrgConnectionIds } from "@/lib/org";
 import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction, callOutcomeAction } from "@/app/actions";
-import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge, Table, Th, Td, PageHeader, Input, Select } from "@/components/ui";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, StatCard, Button, Badge, Table, Th, Td, PageHeader, Input, Select } from "@/components/ui";
 import { AgingChart } from "@/components/aging-chart";
+import { InfoHint } from "@/components/ui/info-hint";
 import { getLang, createT, type DictKey } from "@/i18n";
+import { getStripeMode } from "@/lib/stripe/provider";
+import { isLocalMockDeveloperMode } from "@/lib/stripe/mode";
+import {
+  connectionSyncState,
+  hasActiveConnection,
+  primaryConnection,
+} from "@/lib/stripe/account";
 
 export const dynamic = "force-dynamic";
 
@@ -18,20 +26,33 @@ const STATUS_VARIANT: Record<string, "success" | "warning" | "muted"> = {
   awaiting_approval: "warning",
 };
 
-export default async function OverviewPage() {
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ synced?: string; sync?: string }>;
+}) {
   await getReadyDb();
+  const sp = await searchParams;
   const so = await getSessionOrg();
   if (!so) redirect("/login");
   const { org } = so;
   const connIds = await getOrgConnectionIds(org.id);
   const lang = await getLang();
   const t = createT(lang);
+  const mode = getStripeMode();
+  const showDeveloperTools = isLocalMockDeveloperMode();
 
   const allInv = await db
     .select({ inv: invoices, cust: customers })
     .from(invoices)
     .innerJoin(customers, eq(customers.id, invoices.customerId))
     .where(inArray(invoices.connectionId, connIds));
+  const primary = primaryConnection(so.conns);
+  const syncState = connectionSyncState({
+    hasActiveConnection: hasActiveConnection(so.conns),
+    lastSyncAt: primary?.lastSyncAt ?? null,
+    invoiceCount: allInv.length,
+  });
 
   let outstanding = 0, overdue = 0;
   const buckets = [
@@ -94,19 +115,55 @@ export default async function OverviewPage() {
         sub={t("ov.sub")}
         actions={
           <>
-            <form action={runReconcileAction}><Button variant="outline" size="sm" type="submit">{t("ov.syncNow")}</Button></form>
+            <form action={runReconcileAction}><Button variant="ghost" size="sm" type="submit">{t("ov.syncNow")}</Button></form>
             <form action={runDunningNowAction}><Button size="sm" type="submit">{t("ov.runCycle")}</Button></form>
           </>
         }
       />
 
+      {sp.synced !== undefined && (
+        <div className="rounded-lg border border-success/25 bg-success/10 p-4 text-sm text-success">
+          {Number(sp.synced) === 0
+            ? t("ov.syncedZero")
+            : t("ov.synced", { count: sp.synced })}
+        </div>
+      )}
+      {sp.sync === "failed" && (
+        <div className="rounded-lg border border-warning/25 bg-warning/10 p-4 text-sm text-warning">
+          {t("ov.syncFailed")}
+        </div>
+      )}
+
       {/* Row 1: KPI cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={t("ov.statOutstanding")} value={formatUsd(outstanding)} sub={t("ov.statOutstandingSub")} icon={<Wallet />} />
-        <StatCard label={t("ov.statOverdue")} value={formatUsd(overdue)} tone="text-destructive" sub={t("ov.statOverdueSub")} icon={<AlertTriangle />} />
-        <StatCard label={t("ov.statAuto")} value={String(stripeAuto)} sub={t("ov.statAutoSub")} icon={<Zap />} />
-        <StatCard label={t("ov.statOurs")} value={String(ourFlow)} tone="text-success" sub={t("ov.statOursSub")} icon={<TrendingUp />} />
+        <StatCard label={t("ov.statOutstanding")} value={formatUsd(outstanding)} sub={t("ov.statOutstandingSub")} icon={<Wallet />} hint={<InfoHint text={t("ov.hintOutstanding")} />} />
+        <StatCard label={t("ov.statOverdue")} value={formatUsd(overdue)} tone="text-destructive" sub={t("ov.statOverdueSub")} icon={<AlertTriangle />} hint={<InfoHint text={t("ov.hintOverdue")} />} />
+        <StatCard label={t("ov.statAuto")} value={String(stripeAuto)} sub={t("ov.statAutoSub")} icon={<Zap />} hint={<InfoHint text={t("ov.hintAuto")} />} />
+        <StatCard label={t("ov.statOurs")} value={String(ourFlow)} tone="text-success" sub={t("ov.statOursSub")} icon={<TrendingUp />} hint={<InfoHint text={t("ov.hintOurs")} />} />
       </div>
+
+      {allInv.length === 0 && (
+        <Card className="border-primary/20 bg-primary/5">
+          <CardHeader>
+            <CardTitle>
+              {syncState === "synced_empty"
+                ? t("ov.emptySyncedTitle")
+                : t("ov.emptyTitle")}
+            </CardTitle>
+            <CardDescription>
+              {syncState === "synced_empty"
+                ? t("ov.emptySyncedSub")
+                : syncState === "awaiting_sync"
+                  ? t("ov.emptyAwaitingSub")
+                  : t("ov.emptySub")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            <Link href="/dashboard/settings/connections"><Button size="sm">{syncState === "not_connected" ? t("ov.emptyConnect") : t("ov.emptyManage")}</Button></Link>
+            <Link href="/audit"><Button size="sm" variant="outline">{t("ov.emptyAudit")}</Button></Link>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Row 2: aging chart (2/3) + recovery attribution (1/3) */}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -152,7 +209,7 @@ export default async function OverviewPage() {
           </CardHeader>
           <CardContent>
             <Table>
-              <thead><tr><Th>Customer</Th><Th>Amount</Th><Th>Days overdue</Th><Th>{t("ov.callThEmail")}</Th><Th className="text-right">{t("ov.callLog")}</Th></tr></thead>
+              <thead><tr><Th>{t("ov.thCustomer")}</Th><Th>{t("ov.callThAmount")}</Th><Th>{t("ov.callThDays")}</Th><Th>{t("ov.callThEmail")}</Th><Th className="text-right">{t("ov.callLog")}</Th></tr></thead>
               <tbody>
                 {callList.map(({ inv, cust }) => (
                   <tr key={inv.id}>
@@ -162,7 +219,7 @@ export default async function OverviewPage() {
                     <Td>{cust.email}</Td>
                     <Td>
                       <details>
-                        <summary className="cursor-pointer text-right text-xs font-medium text-primary hover:underline">{t("ov.callLog")}</summary>
+                        <summary className="inline-flex cursor-pointer items-center rounded-md border border-input px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted">{t("ov.callLog")}</summary>
                         <form action={callOutcomeAction} className="mt-2 grid w-72 gap-2 rounded-lg border border-border bg-muted/50 p-3 text-left">
                           <input type="hidden" name="invoiceId" value={inv.id} />
                           <Select name="outcome" defaultValue="promised" className="h-8 text-xs">
@@ -210,13 +267,17 @@ export default async function OverviewPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>{t("ov.devTitle")}</CardTitle>
-            <p className="text-xs text-muted-foreground">{t("ov.devSub")}</p>
+            <CardTitle>{mode === "mock" ? t("ov.devTitle") : t("ov.outboxTitle")}</CardTitle>
+            <p className="text-xs text-muted-foreground">{mode === "mock" ? t("ov.devSub") : t("ov.outboxSub")}</p>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
-            <form action={simulateEventAction}><input type="hidden" name="kind" value="payment_failed" /><Button variant="outline" size="sm" type="submit">{t("ov.simFail")}</Button></form>
-            <form action={simulateEventAction}><input type="hidden" name="kind" value="invoice_paid" /><Button variant="outline" size="sm" type="submit">{t("ov.simPaid")}</Button></form>
-            <form action={simulateRecoveryAction}><Button variant="success" size="sm" type="submit">{t("ov.simRecovery")}</Button></form>
+            {showDeveloperTools && (
+              <>
+                <form action={simulateEventAction}><input type="hidden" name="kind" value="payment_failed" /><Button variant="outline" size="sm" type="submit">{t("ov.simFail")}</Button></form>
+                <form action={simulateEventAction}><input type="hidden" name="kind" value="invoice_paid" /><Button variant="outline" size="sm" type="submit">{t("ov.simPaid")}</Button></form>
+                <form action={simulateRecoveryAction}><Button variant="success" size="sm" type="submit">{t("ov.simRecovery")}</Button></form>
+              </>
+            )}
             <p className="w-full border-t border-border/60 pt-3 text-xs text-muted-foreground">
               {t("ov.outboxCount", { count: outboxCount })}{" "}
               <Link className="font-medium text-primary hover:underline" href="/dashboard/outbox">{t("ov.outboxOpen")}</Link>
@@ -227,6 +288,9 @@ export default async function OverviewPage() {
     </div>
   );
 }
+
+
+
 
 
 

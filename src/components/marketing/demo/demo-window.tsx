@@ -14,7 +14,6 @@ import {
   Inbox,
   LayoutDashboard,
   Mail,
-  RefreshCw,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
@@ -113,7 +112,7 @@ export function DemoWindow({
               <span className="size-2.5 rounded-full bg-destructive/70" />
               <span className="size-2.5 rounded-full bg-warning/70" />
               <span className="size-2.5 rounded-full bg-success/70" />
-              <span className="ml-3 text-xs font-semibold">ChargeRecover</span>
+              <span className="ml-3 text-xs font-semibold">Oweline</span>
               <span className="rounded-full border border-warning/25 bg-warning/10 px-2 py-0.5 text-[9px] font-bold tracking-wider text-warning">{copy.demoData}</span>
               <span className="ml-auto text-[10px] text-muted-foreground">⌘K · Demo Co</span>
             </div>
@@ -121,7 +120,7 @@ export function DemoWindow({
               <aside className="flex w-52 shrink-0 flex-col bg-sidebar px-3 py-4 text-sidebar-foreground">
                 <div className="mb-5 flex items-center gap-2 px-2">
                   <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Sparkles className="size-3.5" /></span>
-                  <span className="text-sm font-bold text-white">ChargeRecover</span>
+                  <span className="text-sm font-bold text-white">Oweline</span>
                 </div>
                 {copy.sidebar.map((item, index) => {
                   const Icon = SIDEBAR_ICONS[index];

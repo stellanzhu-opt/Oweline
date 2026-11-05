@@ -1,71 +1,78 @@
 import Link from "next/link";
-import { Zap } from "lucide-react";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { signUpAction } from "@/app/actions";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, Select, Button } from "@/components/ui";
+import { BrandMark } from "@/components/brand-logo";
+import { requestSignupCodeAction } from "@/app/actions";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@/components/ui";
 import { LanguageToggle } from "@/components/language-toggle";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { TurnstileWidget } from "@/components/turnstile-widget";
 import { getLang, createT, type DictKey } from "@/i18n";
-
-export const dynamic = "force-dynamic";
+import { GoogleOAuthButton } from "@/components/google-oauth-button";
+import { isGoogleOAuthConfigured } from "@/lib/security/google-oauth";
 
 const ERRORS: Record<string, DictKey> = {
   invalid_email: "signup.error.invalid_email",
-  weak_password: "signup.error.weak_password",
-  missing_brand: "signup.error.missing_brand",
-  email_taken: "signup.error.email_taken",
+  rate_limited: "signup.error.rate_limited",
 };
 
-export default async function SignupPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default async function SignupPage({ searchParams }: { searchParams: Promise<{ error?: string; plan?: string; cycle?: string }> }) {
   const sp = await searchParams;
   const lang = await getLang();
   const t = createT(lang);
+  const zh = lang === "zh";
+  const intentPlan = sp.plan === "starter" || sp.plan === "growth" ? sp.plan : "";
+  const intentCycle = sp.cycle === "month" || sp.cycle === "quarter" || sp.cycle === "year" ? sp.cycle : "";
+  const errorKey = sp.error ? ERRORS[sp.error] : undefined;
+  const googleEnabled = isGoogleOAuthConfigured();
+
   return (
     <main className="relative flex min-h-screen items-center justify-center px-6 pb-10 pt-24">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[36rem] bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,hsl(var(--primary)/0.14),transparent_70%)]" />
-      <div className="absolute right-6 top-6 z-10 flex items-center gap-2"><LanguageToggle current={lang} /><ThemeToggle label={lang === "zh" ? "切换明暗主题" : "Toggle light and dark theme"} /></div>
+      <div className="absolute right-6 top-6 z-10 flex items-center gap-2"><LanguageToggle current={lang} /><ThemeToggle label={zh ? "切换明暗主题" : "Toggle light and dark theme"} /></div>
       <Card className="relative w-full max-w-md shadow-md">
         <CardHeader className="items-center text-center">
-          <span className="mb-2 flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[#c63f1c] text-primary-foreground shadow-md [&_svg]:size-5"><Zap /></span>
-          <CardTitle className="text-lg">{t("signup.title")}</CardTitle>
-          <CardDescription>{t("signup.desc")}</CardDescription>
+          <BrandMark className="mb-2 size-11 shadow-md" />
+          <CardTitle className="text-lg">{zh ? "创建 Oweline 账号" : "Create your Oweline account"}</CardTitle>
+          <CardDescription>
+            {zh ? "输入邮箱，我们会发送 6 位验证码。下一步再设置密码。" : "Enter your email and we'll send a 6-digit code. You'll set a password next."}
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          {sp.error && ERRORS[sp.error] && (
-            <p className="mb-4 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">{t(ERRORS[sp.error])}</p>
+          {errorKey && (
+            <p className="mb-4 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">{t(errorKey)}</p>
           )}
-          <form action={signUpAction} className="space-y-4">
+          {sp.error && !errorKey && (
+            <p className="mb-4 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">
+              {sp.error === "turnstile" && (zh ? "机器人校验未通过，请重试。" : "Bot verification failed. Please try again.")}
+              {sp.error === "cooldown" && (zh ? "发送过于频繁，请稍后再试。" : "Too many requests. Try again shortly.")}
+              {sp.error === "mail_busy" && (zh ? "邮件服务繁忙，请稍后重试。" : "Email service is busy. Try again later.")}
+              {sp.error === "mail_failed" && (zh ? "验证码邮件发送失败，请重试。" : "We could not send the code. Try again.")}
+              {sp.error === "ticket" && (zh ? "注册会话已过期，请重新开始。" : "Your signup session expired. Please start again.")}
+            </p>
+          )}
+          {googleEnabled && (
+            <div className="mb-4 space-y-4">
+              <GoogleOAuthButton label={t("login.continueWithGoogle")} intentPlan={intentPlan || undefined} intentCycle={intentCycle || undefined} />
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                <span>{t("login.or")}</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </div>
+          )}
+          <form action={requestSignupCodeAction} className="space-y-4">
+            {intentPlan && <input type="hidden" name="intentPlan" value={intentPlan} />}
+            {intentCycle && <input type="hidden" name="intentCycle" value={intentCycle} />}
             <div className="space-y-1.5">
               <Label htmlFor="email">{t("signup.email")}</Label>
-              <Input id="email" name="email" type="email" required className="bg-card" />
+              <Input id="email" name="email" type="email" required autoComplete="email" className="bg-card" />
+              <p className="text-xs text-muted-foreground">
+                {zh ? "我们仅将你的邮箱用于发送验证码与账号安全通知，处理方式见" : "We only use your email to send the verification code and account security notices. See the "}
+                <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">{zh ? "隐私政策" : "Privacy Policy"}</Link>
+                {zh ? "。" : "."}
+              </p>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="password">{t("signup.password")}</Label>
-              <Input id="password" name="password" type="password" minLength={8} required className="bg-card" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="brandName">{t("signup.brandName")}</Label>
-              <Input id="brandName" name="brandName" required className="bg-card" />
-              <p className="text-xs text-muted-foreground">{t("signup.brandHint")}</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invoiceVolumeBracket">{t("signup.volume")}</Label>
-              <Select id="invoiceVolumeBracket" name="invoiceVolumeBracket" defaultValue="lt40k" className="bg-card">
-                <option value="lt40k">{t("signup.volume.lt40k")}</option>
-                <option value="40to200">{t("signup.volume.40to200")}</option>
-                <option value="200to1m">{t("signup.volume.200to1m")}</option>
-                <option value="gt1m">{t("signup.volume.gt1m")}</option>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invoicingPlatform">{t("signup.platform")}</Label>
-              <Select id="invoicingPlatform" name="invoicingPlatform" defaultValue="stripe" className="bg-card">
-                <option value="stripe">{t("signup.platform.stripe")}</option>
-                <option value="quickbooks">{t("signup.platform.quickbooks")}</option>
-                <option value="xero">{t("signup.platform.xero")}</option>
-                <option value="other">{t("signup.platform.other")}</option>
-              </Select>
-            </div>
-            <Button type="submit" className="w-full">{t("signup.submit")}</Button>
+            <TurnstileWidget action="signup" />
+            <Button type="submit" className="w-full">{zh ? "发送验证码" : "Send verification code"}</Button>
             <p className="text-center text-xs text-muted-foreground">
               {t("signup.haveAccount")}{" "}
               <Link href="/login" className="font-medium text-primary hover:underline">{t("signup.loginLink")}</Link>

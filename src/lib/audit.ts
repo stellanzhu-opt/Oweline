@@ -1,8 +1,10 @@
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { DEMO_ORG_ID } from "@/db/seed";
-import { invoices, paymentFailures, auditReports, orgs } from "@/db/schema";
+import { invoices, paymentFailures, auditReports, orgs, stripeConnections } from "@/db/schema";
 import { daysBetween } from "@/lib/utils";
+
+export const AUDIT_REPORT_TTL_DAYS = 30;
 
 export interface HealthSummary {
   windowDays: number;
@@ -16,15 +18,21 @@ export interface HealthSummary {
   stripeAutoCount: number;
   ourFlowCount: number;
   stripeAutoRatio: number;
+  expiresAt?: string;
 }
 
 export async function computeHealthSummary(orgId: string, windowDays = 90): Promise<HealthSummary> {
   const cutoff = new Date(Date.now() - windowDays * 86_400_000);
-  const [conn] = await db.execute(
-    sql`select id from stripe_connections where org_id = ${orgId} and status = 'active' limit 1`
-  ).then((r) => r.rows as { id: string }[]);
+  const connections = await db
+    .select({ id: stripeConnections.id })
+    .from(stripeConnections)
+    .where(and(
+      eq(stripeConnections.orgId, orgId),
+      eq(stripeConnections.status, "active"),
+      isNotNull(stripeConnections.stripeAccountId),
+    ));
 
-  if (!conn) {
+  if (connections.length === 0) {
     return {
       windowDays,
       invoiceCount: 0,
@@ -43,13 +51,15 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
       stripeAutoRatio: 0,
     };
   }
+  const connectionIds = connections.map((connection) => connection.id);
 
   const invRows = await db
     .select()
     .from(invoices)
-    .where(and(eq(invoices.connectionId, conn.id), gte(invoices.createdAtStripe, cutoff)));
+    .where(and(inArray(invoices.connectionId, connectionIds), gte(invoices.createdAtStripe, cutoff)));
 
-  let outstanding = 0, overdue = 0;
+  let outstanding = 0;
+  let overdue = 0;
   const buckets = [
     { label: "0–30 days", max: 30, totalCents: 0, count: 0 },
     { label: "31–60 days", max: 60, totalCents: 0, count: 0 },
@@ -61,20 +71,26 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
     const over = daysBetween(new Date(), inv.dueDate);
     if (over > 0) {
       overdue += inv.amountDue;
-      const b = buckets.find((b) => over <= b.max)!;
-      b.totalCents += inv.amountDue;
-      b.count++;
+      const bucket = buckets.find((candidate) => over <= candidate.max)!;
+      bucket.totalCents += inv.amountDue;
+      bucket.count++;
     }
   }
 
   const failureRows = await db
-    .select({ resolvedAt: paymentFailures.resolvedAt, resolution: paymentFailures.resolution, invoiceId: paymentFailures.invoiceId })
+    .select({
+      resolvedAt: paymentFailures.resolvedAt,
+      resolution: paymentFailures.resolution,
+      invoiceId: paymentFailures.invoiceId,
+      amountDue: invoices.amountDue,
+    })
     .from(paymentFailures)
     .innerJoin(invoices, eq(invoices.id, paymentFailures.invoiceId))
-    .where(and(eq(invoices.connectionId, conn?.id ?? ""), gte(invoices.createdAtStripe, cutoff)));
-  const resolved = failureRows.filter((f) => f.resolvedAt);
-  const stripeAuto = resolved.filter((f) => f.resolution === "stripe_auto").length;
-  const ourFlow = resolved.filter((f) => f.resolution === "our_flow").length;
+    .where(and(inArray(invoices.connectionId, connectionIds), gte(invoices.createdAtStripe, cutoff)));
+  const resolved = failureRows.filter((failure) => failure.resolvedAt);
+  const stripeAuto = resolved.filter((failure) => failure.resolution === "stripe_auto").length;
+  const ourFlow = resolved.filter((failure) => failure.resolution === "our_flow").length;
+  const failedInvoiceAmounts = new Map(failureRows.map((failure) => [failure.invoiceId, failure.amountDue]));
 
   return {
     windowDays,
@@ -83,7 +99,7 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
     overdueTotalCents: overdue,
     aging: buckets,
     failureCount: failureRows.length,
-    failureTotalCents: 0, // amount-level failure total requires charge data; reported as event count below
+    failureTotalCents: Array.from(failedInvoiceAmounts.values()).reduce((sum, amount) => sum + amount, 0),
     resolvedCount: resolved.length,
     stripeAutoCount: stripeAuto,
     ourFlowCount: ourFlow,
@@ -91,11 +107,45 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
   };
 }
 
-export async function runHealthCheck(orgId: string, windowDays = 90): Promise<string> {
-  const summary = await computeHealthSummary(orgId, windowDays);
+export async function purgeExpiredAuditReports(now = new Date()): Promise<number> {
+  const rows = await db.select({ id: auditReports.id, summaryJson: auditReports.summaryJson, createdAt: auditReports.createdAt }).from(auditReports);
+  const expired = rows.filter((report) => {
+    const summary = report.summaryJson as unknown as HealthSummary;
+    const expiresAt = summary.expiresAt ? new Date(summary.expiresAt) : new Date(report.createdAt.getTime() + AUDIT_REPORT_TTL_DAYS * 86_400_000);
+    return expiresAt.getTime() <= now.getTime();
+  });
+  for (const report of expired) await db.delete(auditReports).where(eq(auditReports.id, report.id));
+  return expired.length;
+}
+
+export async function createAuditReport(summary: HealthSummary, orgId: string | null): Promise<string> {
   const token = crypto.randomUUID().replace(/-/g, "");
-  await db.insert(auditReports).values({ token, orgId, summaryJson: summary as unknown as Record<string, unknown> });
+  const expiresAt = new Date(Date.now() + AUDIT_REPORT_TTL_DAYS * 86_400_000).toISOString();
+  await db.insert(auditReports).values({ token, orgId, summaryJson: { ...summary, expiresAt } });
   return token;
+}
+
+export async function runHealthCheck(orgId: string, windowDays = 90): Promise<string> {
+  await purgeExpiredAuditReports();
+  const summary = await computeHealthSummary(orgId, windowDays);
+  return createAuditReport(summary, orgId);
+}
+
+export async function createAuditReportFromSummary(summary: HealthSummary): Promise<string> {
+  await purgeExpiredAuditReports();
+  return createAuditReport(summary, null);
+}
+
+export async function getAuditReport(token: string) {
+  const [report] = await db.select().from(auditReports).where(eq(auditReports.token, token)).limit(1);
+  if (!report) return null;
+  const summary = report.summaryJson as unknown as HealthSummary;
+  const expiresAt = summary.expiresAt ? new Date(summary.expiresAt) : new Date(report.createdAt.getTime() + AUDIT_REPORT_TTL_DAYS * 86_400_000);
+  if (expiresAt.getTime() <= Date.now()) {
+    await db.delete(auditReports).where(eq(auditReports.id, report.id));
+    return null;
+  }
+  return { ...report, summary, expiresAt };
 }
 
 export async function getDemoOrg() {

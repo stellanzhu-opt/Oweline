@@ -1,0 +1,12 @@
+/var/log/nginx/oweline.access.log /var/log/nginx/oweline.error.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    sharedscripts
+    postrotate
+        /usr/bin/nginx -s reload >/dev/null 2>&1 || true
+    endscript
+}

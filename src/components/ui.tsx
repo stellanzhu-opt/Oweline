@@ -111,15 +111,15 @@ export function Td({ className, ...props }: React.TdHTMLAttributes<HTMLTableCell
 
 /* ── StatCard (optional lucide icon slot) ─────────────────────────────── */
 export function StatCard({
-  label, value, sub, tone, icon,
+  label, value, sub, tone, icon, hint,
 }: {
-  label: string; value: string; sub?: string; tone?: string; icon?: React.ReactNode;
+  label: string; value: string; sub?: string; tone?: string; icon?: React.ReactNode; hint?: React.ReactNode;
 }) {
   return (
     <Card className="p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+          <p className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}{hint}</p>
           <p className={cn("mt-1 truncate text-2xl font-bold", tone ?? "text-foreground")}>{value}</p>
           {sub ? <p className="mt-1 text-xs text-muted-foreground">{sub}</p> : null}
         </div>
@@ -178,4 +178,6 @@ export function EmptyState({
 export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn("animate-pulse rounded-lg bg-muted", className)} />;
 }
+
+
 

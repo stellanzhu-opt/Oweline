@@ -1,0 +1,110 @@
+name: Deploy (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type deploy only when the manual production approval is complete"
+        required: true
+        default: "no"
+        type: choice
+        options: [no, deploy]
+
+permissions:
+  contents: read
+
+# Only one deployment may run at a time. Two concurrent deployments would
+# race on /opt/oweline/current and on the database migration.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: bash deploy/scripts/build-artifact.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oweline-web-${{ github.sha }}
+          path: |
+            dist/oweline-web-*.tar.gz
+            dist/owline-web-*.tar.gz.sha256
+          retention-days: 7
+
+  deploy:
+    if: github.event.inputs.confirm == 'deploy'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      OSS_ENDPOINT: https://oss-us-east-1.aliyuncs.com
+      OSS_INTERNAL_ENDPOINT: https://oss-us-east-1-internal.aliyuncs.com
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: oweline-web-${{ github.sha }}
+          path: dist
+      - name: Install SSH key
+        env:
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$ECS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # The server host key is pinned. ssh-keyscan would trust whatever
+          # answers first, so the known fingerprint is written instead.
+          printf '%s\n' "[$ECS_HOST]:22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBt2UwLwDYRKQNOPCqZJdIP6vW4qx4EyYoS731ws1yxH" \
+            > ~/.ssh/known_hosts
+          ssh-keygen -lf ~/.ssh/known_hosts
+      - name: Install ossutil
+        run: |
+          curl -fsSL \
+            "https://gosspublic.alicdn.com/ossutil/1.7.19/ossutil-v1.7.19-linux-amd64.zip" \
+            -o "${RUNNER_TEMP}/ossutil.zip"
+          echo "dcc512e4a893e16bbee63bc769339d8e56b21744fd83c8212a9d8baf28767343  ${RUNNER_TEMP}/ossutil.zip" \
+            | sha256sum -c -
+          unzip -q "${RUNNER_TEMP}/ossutil.zip" -d "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/ossutil-v1.7.19-linux-amd64" >> "${GITHUB_PATH}"
+          "${RUNNER_TEMP}/ossutil-v1.7.19-linux-amd64/ossutil" version
+      - name: Upload artifact to OSS
+        env:
+          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          ARTIFACT="dist/oweline-web-${GITHUB_SHA}.tar.gz"
+          ARTIFACT_SHA="dist/owline-web-${GITHUB_SHA}.tar.gz.sha256"
+          ossutil cp "${ARTIFACT}" "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" \
+            -f -e "${OSS_ENDPOINT}" -i "${OSS_ACCESS_KEY_ID}" -k "${OSS_ACCESS_KEY_SECRET}"
+          ossutil cp "${ARTIFACT_SHA}" "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" \
+            -f -e "${OSS_ENDPOINT}" -i "${OSS_ACCESS_KEY_ID}" -k "${OSS_ACCESS_KEY_SECRET}"
+          SIGNED_URL="$(ossutil sign \
+            "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/oweline-web-${GITHUB_SHA}.tar.gz" \
+            --timeout 3600 -e "${OSS_INTERNAL_ENDPOINT}" \
+            -i "${OSS_ACCESS_KEY_ID}" -k "${OSS_ACCESS_KEY_SECRET}" \
+            | grep -Eo 'https?://[^ ]+' | tail -n 1)"
+          case "${SIGNED_URL}" in
+            http://*|https://*) ;;
+            *) echo "ossutil sign did not return a URL" >&2; exit 1 ;;
+          esac
+          echo "SIGNED_URL=${SIGNED_URL}" >> "${GITHUB_ENV}"
+          echo "ARTIFACT_SHA256=$(cut -d' ' -f1 "${ARTIFACT_SHA}")" >> "${GITHUB_ENV}"
+      - name: Deploy from the OSS internal endpoint
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+        run: |
+          # The server accepts only the forced deploy command for this key.
+          ssh "$ECS_USER@$ECS_HOST" \
+            "sudo /opt/oweline/bin/deploy.sh '${SIGNED_URL}' '${GITHUB_SHA}' '${ARTIFACT_SHA256}'"

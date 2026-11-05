@@ -31,15 +31,18 @@ export function SiteFooter({ lang }: { lang: Lang }) {
         ["/#how-it-works", copy.about],
         ["/#security", copy.security],
         ["/partners", copy.partners],
-        ["mailto:hello@charget.app", copy.contact],
+        ["mailto:hello@oweline.com", copy.contact],
       ],
     },
     {
       title: copy.legal,
       links: [
+        ["/legal", lang === "zh" ? "法律文档总览" : "Legal overview"],
         ["/privacy", copy.privacy],
         ["/terms", copy.terms],
         ["/dpa", copy.dpa],
+        ["/aup", copy.aup],
+        ["/refund", copy.refund],
       ],
     },
   ] as const;
@@ -72,7 +75,10 @@ export function SiteFooter({ lang }: { lang: Lang }) {
           ))}
         </div>
         <div className="mt-12 flex flex-col gap-4 border-t border-border pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 ChargeRecover. {copy.rights}</p>
+          <div>
+            <p>© 2026 Oweline. {copy.rights}</p>
+            <p className="mt-2 max-w-xl leading-5 opacity-80">{copy.stripeNote}</p>
+          </div>
           <div className="flex items-center gap-3">
             <span>{copy.built}</span>
             <LanguageToggle current={lang} />

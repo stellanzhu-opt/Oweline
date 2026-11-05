@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Oweline worker heartbeat every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=oweline-worker-health.service
+
+[Install]
+WantedBy=timers.target

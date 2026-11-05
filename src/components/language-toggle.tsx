@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Globe2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LANG_COOKIE } from "@/i18n/config";
 
 const OPTIONS = [
   { value: "en", label: "English", short: "EN" },
@@ -44,7 +45,10 @@ export function LanguageToggle({
   function choose(lang: "en" | "zh") {
     setOpen(false);
     if (lang === current) return;
-    document.cookie = `lang=${lang}; path=/; max-age=31536000; samesite=lax`;
+    // Remove the legacy generic cookie so it cannot leak language state from
+    // another app running on localhost.
+    document.cookie = "lang=; path=/; max-age=0; samesite=lax";
+    document.cookie = `${LANG_COOKIE}=${lang}; path=/; max-age=31536000; samesite=lax`;
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
     router.refresh();
   }

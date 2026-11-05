@@ -1,34 +1,67 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Search } from "lucide-react";
 import { getReadyDb, db } from "@/db";
 import { invoices, customers } from "@/db/schema";
-import { and, eq, inArray, desc } from "drizzle-orm";
+import { and, eq, inArray, desc, ilike, or, sql } from "drizzle-orm";
 import { formatUsd, daysBetween } from "@/lib/utils";
 import { getSessionOrg, getOrgConnectionIds } from "@/lib/org";
-import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge } from "@/components/ui";
+import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge, Input } from "@/components/ui";
+import { FilterTabs } from "@/components/filter-tabs";
+import { InfoHint } from "@/components/ui/info-hint";
 import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
 const STATUSES = ["open", "paid", "void", "uncollectible"] as const;
+const PAGE_SIZE = 50;
 
-export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string }> }) {
   await getReadyDb();
   const sp = await searchParams;
   const status = sp.status && (STATUSES as readonly string[]).includes(sp.status) ? sp.status : undefined;
+  const q = sp.q?.trim() || undefined;
+  const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   const lang = await getLang();
   const t = createT(lang);
   const so = await getSessionOrg();
   if (!so) redirect("/login");
   const connIds = await getOrgConnectionIds(so.org.id);
 
-  const rows = await db
-    .select({ inv: invoices, cust: customers })
-    .from(invoices)
-    .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .where(and(inArray(invoices.connectionId, connIds), status ? eq(invoices.status, status) : undefined))
-    .orderBy(desc(invoices.dueDate))
-    .limit(100);
+  const searchCondition = q
+    ? or(ilike(customers.name, `%${q}%`), ilike(customers.email, `%${q}%`), ilike(invoices.stripeInvoiceId, `%${q}%`))
+    : undefined;
+
+  const baseWhere = and(inArray(invoices.connectionId, connIds), status ? eq(invoices.status, status) : undefined, searchCondition);
+
+  const [rows, [{ total = 0 } = { total: 0 }], statusCounts] = await Promise.all([
+    db
+      .select({ inv: invoices, cust: customers })
+      .from(invoices)
+      .innerJoin(customers, eq(customers.id, invoices.customerId))
+      .where(baseWhere)
+      .orderBy(desc(invoices.dueDate))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE),
+    db.select({ total: sql<number>`cast(count(*) as int)` }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).where(baseWhere),
+    db.select({ status: invoices.status, count: sql<number>`cast(count(*) as int)` }).from(invoices).where(inArray(invoices.connectionId, connIds)).groupBy(invoices.status),
+  ]);
+
+  const countMap = new Map(statusCounts.map((r) => [r.status, r.count]));
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const filterItems = [
+    { value: "", label: t("inv.filterAll"), count: statusCounts.reduce((s, r) => s + r.count, 0) },
+    ...STATUSES.map((s) => ({ value: s, label: t(`invoiceStatus.${s}` as DictKey), count: countMap.get(s) ?? 0 })),
+  ];
+
+  const buildHref = (overrides: Record<string, string | undefined>) => {
+    const params = new URLSearchParams();
+    const merged = { status, q, page: page > 1 ? String(page) : undefined, ...overrides };
+    for (const [k, v] of Object.entries(merged)) if (v) params.set(k, v);
+    const qs = params.toString();
+    return `/dashboard/invoices${qs ? `?${qs}` : ""}`;
+  };
 
   return (
     <div className="space-y-6">
@@ -45,34 +78,33 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         </a>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {[{ value: "", key: "inv.filterAll" as DictKey }, ...STATUSES.map((s) => ({ value: s, key: `invoiceStatus.${s}` as DictKey }))].map((f) => (
-          <Link
-            key={f.value || "all"}
-            href={f.value ? `/dashboard/invoices?status=${f.value}` : "/dashboard/invoices"}
-            className={`rounded-full border px-3 py-1 text-xs font-medium ${
-              status === f.value || (!status && !f.value)
-                ? "border-info/25 bg-info/10 text-info"
-                : "border-border bg-card text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            {t(f.key)}
-          </Link>
-        ))}
-      </div>
+      <FilterTabs items={filterItems} activeValue={status ?? ""} basePath={buildHref({ status: undefined, page: undefined })} />
+
+      <form action="/dashboard/invoices" method="get" className="relative w-full max-w-sm">
+        {status && <input type="hidden" name="status" value={status} />}
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          name="q"
+          defaultValue={q ?? ""}
+          placeholder={t("inv.searchPlaceholder")}
+          className="h-8 pl-9 text-xs"
+        />
+      </form>
 
       <Card>
         <CardHeader>
-          <CardTitle>
-            {t("inv.count", { count: rows.length })}{status ? ` · ${t(`invoiceStatus.${status}` as DictKey)}` : ""}
-          </CardTitle>
+          <CardTitle>{t("inv.count", { count: total })}{status ? ` · ${t(`invoiceStatus.${status}` as DictKey)}` : ""}</CardTitle>
         </CardHeader>
         <CardContent>
           <Table>
             <thead>
               <tr>
-                <Th>{t("inv.thCustomer")}</Th><Th>{t("inv.thAmount")}</Th><Th>{t("inv.thDue")}</Th>
-                <Th>{t("inv.thOverdue")}</Th><Th>{t("inv.thStatus")}</Th><Th>{t("inv.thStripe")}</Th>
+                <Th>{t("inv.thCustomer")}</Th>
+                <Th>{t("inv.thAmount")}<InfoHint text={t("inv.hintAmount")} className="ml-1" /></Th>
+                <Th>{t("inv.thDue")}<InfoHint text={t("inv.hintDue")} className="ml-1" /></Th>
+                <Th>{t("inv.thOverdue")}<InfoHint text={t("inv.hintOverdue")} className="ml-1" /></Th>
+                <Th>{t("inv.thStatus")}<InfoHint text={t("inv.hintStatus")} className="ml-1" /></Th>
+                <Th>{t("inv.thStripe")}</Th>
               </tr>
             </thead>
             <tbody>
@@ -114,14 +146,25 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 );
               })}
               {rows.length === 0 && (
-                <tr><Td colSpan={6} className="text-muted-foreground">{t("inv.empty")}</Td></tr>
+                <tr><Td colSpan={6} className="py-8 text-center text-muted-foreground">
+                  <p>{t("inv.empty")}</p>
+                  <Link href="/dashboard/settings/connections" className="mt-2 inline-block text-xs font-medium text-primary hover:underline">{t("inv.emptyCta")}</Link>
+                </Td></tr>
               )}
             </tbody>
           </Table>
+
+          {totalPages > 1 && (
+            <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3">
+              <span className="text-xs text-muted-foreground">{t("inv.pageInfo", { page, total: totalPages })}</span>
+              <div className="flex gap-2">
+                {page > 1 && <Link href={buildHref({ page: String(page - 1) })} className="inline-flex h-7 items-center rounded-md border border-input px-2.5 text-xs font-medium text-foreground hover:bg-muted">{lang === "zh" ? "← 上一页" : "← Prev"}</Link>}
+                {page < totalPages && <Link href={buildHref({ page: String(page + 1) })} className="inline-flex h-7 items-center rounded-md border border-input px-2.5 text-xs font-medium text-foreground hover:bg-muted">{lang === "zh" ? "下一页 →" : "Next →"}</Link>}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
   );
 }
-
-

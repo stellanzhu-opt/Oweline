@@ -43,4 +43,9 @@ describe("unsubscribe token HMAC", () => {
     expect(verifyToken("garbage")).toBeNull();
     expect(verifyToken("")).toBeNull();
   });
+
+  it("rejects expired signed tokens", () => {
+    const token = signToken({ email: "a@b.com" }, -1);
+    expect(verifyToken(token)).toBeNull();
+  });
 });

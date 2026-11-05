@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { getReadyDb, db } from "@/db";
 import { dunningEvents, dunningRules, invoices, customers } from "@/db/schema";
 import { and, eq, inArray, desc } from "drizzle-orm";
@@ -6,7 +7,9 @@ import { getSessionOrg } from "@/lib/org";
 import { formatUsd, daysBetween } from "@/lib/utils";
 import { approveEventAction, skipEventAction, holdEventAction, batchApproveAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Table, Th, Td, Badge, Button } from "@/components/ui";
+import { InfoHint } from "@/components/ui/info-hint";
 import { getLang, createT, type DictKey } from "@/i18n";
+import { businessSendEnabled } from "@/lib/ops-switches";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +23,7 @@ export default async function ApprovalsPage() {
   await getReadyDb();
   const lang = await getLang();
   const t = createT(lang);
+  const sendingPaused = !businessSendEnabled();
   const so = await getSessionOrg();
   if (!so) redirect("/login");
 
@@ -49,6 +53,14 @@ export default async function ApprovalsPage() {
         <p className="text-sm text-muted-foreground">{t("ap.sub", { awaiting, queued })}</p>
       </div>
 
+      {sendingPaused && (
+        <div className="rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning">
+          {lang === "zh"
+            ? "审核期间业务发送已暂停：催收邮件、审批发送和通知均不会发出。认证邮件不受影响。"
+            : "Business sending is paused during review: collection emails, approvals and notifications will not be sent. Authentication email is unaffected."}
+        </div>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>{t("ap.queueTitle", { count: rows.length })}</CardTitle>
@@ -58,7 +70,7 @@ export default async function ApprovalsPage() {
               {Object.entries(toneCounts).filter(([, n]) => n > 0).map(([tone, n]) => (
                 <form key={tone} action={batchApproveAction}>
                   <input type="hidden" name="tone" value={tone} />
-                  <Button type="submit" variant="outline" size="sm">{t("ap.batchAll", { tone: t(`tone.${tone}` as DictKey), count: n })}</Button>
+                  <Button type="submit" variant="outline" size="sm" disabled={sendingPaused}>{t("ap.batchAll", { tone: t(`tone.${tone}` as DictKey), count: n })}</Button>
                 </form>
               ))}
             </div>
@@ -69,7 +81,7 @@ export default async function ApprovalsPage() {
             <thead>
               <tr>
                 <Th>{t("ap.thCustomer")}</Th><Th>{t("ap.thInvoice")}</Th><Th>{t("ap.thRule")}</Th>
-                <Th>{t("ap.thTone")}</Th><Th>{t("ap.thOverdue")}</Th><Th>{t("ap.thStatus")}</Th><Th className="text-right">{t("ap.thAction")}</Th>
+                <Th>{t("ap.thTone")}<InfoHint text={t("ap.hintTone")} className="ml-1" /></Th><Th>{t("ap.thOverdue")}</Th><Th>{t("ap.thStatus")}</Th><Th className="text-right">{t("ap.thAction")}</Th>
               </tr>
             </thead>
             <tbody>
@@ -96,15 +108,15 @@ export default async function ApprovalsPage() {
                       <div className="flex justify-end gap-2">
                         <form action={approveEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
-                          <Button variant="success" size="sm" type="submit">{t("ap.approve")}</Button>
+                          <Button variant="success" size="sm" type="submit" disabled={sendingPaused}>{t("ap.approve")}</Button>
                         </form>
                         <form action={holdEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
-                          <Button variant="ghost" size="sm" type="submit">{t("ap.hold")}</Button>
+                          <button type="submit" className="px-1 py-1 text-xs font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline">{t("ap.hold")}</button>
                         </form>
                         <form action={skipEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
-                          <Button variant="ghost" size="sm" type="submit">{t("ap.skip")}</Button>
+                          <button type="submit" className="px-1 py-1 text-xs font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline">{t("ap.skip")}</button>
                         </form>
                       </div>
                     </Td>
@@ -112,7 +124,10 @@ export default async function ApprovalsPage() {
                 );
               })}
               {rows.length === 0 && (
-                <tr><Td colSpan={7} className="text-muted-foreground">{t("ap.empty")}</Td></tr>
+                <tr><Td colSpan={7} className="py-8 text-center text-muted-foreground">
+                  <p>{t("ap.empty")}</p>
+                  <Link href="/dashboard" className="mt-2 inline-block text-xs font-medium text-primary hover:underline">{t("ap.emptyCta")}</Link>
+                </Td></tr>
               )}
             </tbody>
           </Table>
@@ -121,6 +136,7 @@ export default async function ApprovalsPage() {
     </div>
   );
 }
+
 
 
 

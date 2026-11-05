@@ -1,0 +1,1 @@
+export { DocFigureFrame as StepFigure } from "./figures";

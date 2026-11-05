@@ -7,7 +7,7 @@ import { Badge, Button, Card } from "@/components/ui";
 import { INTERGRATIONS_COPY } from "@/content/library";
 import { getLang } from "@/i18n";
 
-export const metadata: Metadata = { title: "Integrations", description: "Connect Stripe, Resend and Telegram to ChargeRecover. See the real status of every integration." };
+export const metadata: Metadata = { title: "Integrations", description: "Connect Stripe, Resend and Telegram to Oweline. See the real status of every integration." };
 
 export default async function IntegrationsPage() {
   const lang = await getLang();
@@ -20,7 +20,7 @@ export default async function IntegrationsPage() {
           <Badge variant="softPrimary"><Webhook className="size-3" />{copy.badge}</Badge>
           <h1 className="mt-5 max-w-3xl text-balance text-4xl font-bold tracking-[-0.035em] md:text-6xl">{copy.title}</h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-muted-foreground md:text-lg">{copy.description}</p>
-          <div className="mt-7 flex flex-wrap gap-3"><Link href="/dashboard/settings"><Button>{copy.cta}<ArrowRight /></Button></Link><Link href="/docs"><Button variant="outline">{copy.docs}</Button></Link></div>
+          <div className="mt-7 flex flex-wrap gap-3"><Link href="/dashboard/settings/connections"><Button>{copy.cta}<ArrowRight /></Button></Link><Link href="/docs"><Button variant="outline">{copy.docs}</Button></Link></div>
           <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {copy.cards.map((integration, index) => (
               <Card key={integration.name} className="p-6 transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md">
@@ -40,3 +40,4 @@ export default async function IntegrationsPage() {
     </div>
   );
 }
+

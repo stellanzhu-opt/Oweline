@@ -1,11 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
-import { db, getReadyDb } from "@/db";
-import { auditReports } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { getReadyDb } from "@/db";
 import { formatUsd } from "@/lib/utils";
-import type { HealthSummary } from "@/lib/audit";
+import { getAuditReport } from "@/lib/audit";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -13,15 +11,21 @@ import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge } fro
 import { getLang, createT } from "@/i18n";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+export const metadata = {
+  robots: { index: false, follow: false },
+  referrer: "no-referrer" as const,
+};
 
 const DOT_COLORS = ["bg-chart-1", "bg-chart-2", "bg-chart-3"];
 
 export default async function AuditReportPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   await getReadyDb();
-  const [report] = await db.select().from(auditReports).where(eq(auditReports.token, token)).limit(1);
+  const report = await getAuditReport(token);
   if (!report) notFound();
-  const s = report.summaryJson as unknown as HealthSummary;
+  const s = report.summary;
   const lang = await getLang();
   const t = createT(lang);
 
@@ -34,6 +38,9 @@ export default async function AuditReportPage({ params }: { params: Promise<{ to
             <div><Badge variant="softPrimary">{lang === "zh" ? "应收健康报告" : "Receivables health report"}</Badge><h1 className="mt-4 text-balance text-4xl font-bold tracking-[-0.035em] md:text-5xl">{t("report.title")}</h1><p className="mt-4 max-w-2xl text-base leading-7 text-muted-foreground md:text-lg">{t("report.intro", { days: s.windowDays })}</p></div>
             <ThemeToggle label={lang === "zh" ? "切换明暗主题" : "Toggle light and dark theme"} />
           </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {t("report.expires", { date: report.expiresAt.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") })}
+          </p>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard label={t("report.overdue")} value={formatUsd(s.overdueTotalCents)} tone="text-destructive" />
             <StatCard label={t("report.outstanding")} value={formatUsd(s.outstandingTotalCents)} />

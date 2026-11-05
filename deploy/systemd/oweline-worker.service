@@ -1,0 +1,33 @@
+[Unit]
+Description=Oweline cron worker
+After=network-online.target oweline-web.service
+Wants=network-online.target oweline-web.service
+
+[Service]
+Type=simple
+User=oweline
+Group=oweline
+WorkingDirectory=/opt/oweline/current
+EnvironmentFile=/etc/oweline/worker.env
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=256
+Environment=PATH=/opt/oweline/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/oweline/node/bin/node /opt/oweline/current/scripts/worker.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+LimitNOFILE=65535
+MemoryHigh=220M
+MemoryMax=320M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/oweline
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=oweline-worker
+
+[Install]
+WantedBy=multi-user.target

@@ -3,11 +3,11 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
-import { SectionTitle } from "@/components/section-title";
 import { PricingCalculator } from "@/components/marketing/pricing-calculator";
 import { Badge, Button } from "@/components/ui";
 import { PRICING_COPY } from "@/content/pricing";
 import { getLang } from "@/i18n";
+import { publicCheckoutEnabled } from "@/lib/ops-switches";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -18,6 +18,7 @@ export const metadata: Metadata = {
 export default async function PricingPage() {
   const lang = await getLang();
   const copy = PRICING_COPY[lang];
+  const reviewMode = process.env.NODE_ENV === "production" && !publicCheckoutEnabled();
   return (
     <div className="min-h-screen bg-background">
       <SiteNav lang={lang} />
@@ -29,11 +30,14 @@ export default async function PricingPage() {
               <Badge variant="softPrimary">{copy.badge}</Badge>
               <h1 className="mx-auto mt-5 max-w-3xl text-balance text-4xl font-bold tracking-[-0.035em] md:text-6xl">{copy.title}</h1>
               <p className="mx-auto mt-5 max-w-2xl text-pretty text-base leading-7 text-muted-foreground md:text-lg">{copy.description}</p>
-              <div className="mt-6 inline-flex items-center rounded-full border border-border bg-card p-1 text-xs">
-                <span className="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground">{copy.monthly}</span>
-                <span className="px-4 py-2 text-muted-foreground">{copy.annualSoon}</span>
-              </div>
             </div>
+            {reviewMode && (
+              <div className="mx-auto mt-6 max-w-2xl rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm">
+                {lang === "zh"
+                  ? "订阅将在 Creem 审核通过后开放。现在可以先开始 14 天免费试用，无需信用卡。"
+                  : "Subscriptions open after Creem review. You can start the 14-day trial now — no card required."}
+              </div>
+            )}
             <PricingCalculator lang={lang} />
           </div>
         </section>

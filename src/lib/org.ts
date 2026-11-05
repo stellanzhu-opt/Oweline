@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { auth } from "@/auth";
 import { orgs, stripeConnections, dunningEvents, dunningRules, invoices } from "@/db/schema";
+import { getCurrentUser } from "@/lib/security/authz";
+import { primaryConnection } from "@/lib/stripe/account";
 
 /**
  * Session-scoped org resolution (multi-tenant correct): every dashboard page
@@ -10,12 +11,18 @@ import { orgs, stripeConnections, dunningEvents, dunningRules, invoices } from "
  * "first row" selection.
  */
 export async function getSessionOrg() {
-  const session = await auth();
-  if (!session?.user?.id) return null;
-  const [org] = await db.select().from(orgs).where(eq(orgs.ownerUserId, session.user.id)).limit(1);
+  const current = await getCurrentUser();
+  if (!current?.user?.id) return null;
+  const [org] = await db.select().from(orgs).where(eq(orgs.ownerUserId, current.user.id)).limit(1);
   if (!org) return null;
-  const [conn] = await db.select().from(stripeConnections).where(eq(stripeConnections.orgId, org.id)).limit(1);
-  return { org, conn: conn ?? null };
+  const conns = await db
+    .select()
+    .from(stripeConnections)
+    .where(eq(stripeConnections.orgId, org.id))
+    .orderBy(stripeConnections.createdAt);
+  // `conn` stays for the many single-connection call sites; `conns` is the
+  // authoritative list for the multi-account UI and limits.
+  return { org, conn: primaryConnection(conns), conns };
 }
 
 export async function requireOrg() {

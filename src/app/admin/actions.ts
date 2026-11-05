@@ -1,0 +1,91 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  emailDeliveries,
+  emailDeliveryAttempts,
+  emailOutbox,
+  dunningEvents,
+  orgs,
+  securityEvents,
+} from "@/db/schema";
+import { requireAdmin } from "@/lib/security/authz";
+
+export async function resolveUnknownDeliveryAction(formData: FormData) {
+  const current = await requireAdmin();
+  const outboxId = String(formData.get("outboxId") ?? "");
+  const resolution = String(formData.get("resolution") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
+  if (!outboxId || !reason || !["accepted", "failed"].includes(resolution)) return;
+  const [row] = await db.select().from(emailOutbox).where(and(
+    eq(emailOutbox.id, outboxId),
+    eq(emailOutbox.status, "unknown"),
+  )).limit(1);
+  if (!row) return;
+  await db.transaction(async (tx) => {
+    await tx.update(emailOutbox).set({
+      status: resolution === "accepted" ? "sent" : "failed",
+      error: resolution === "accepted" ? null : "operator_marked_retryable",
+      updatedAt: new Date(),
+    }).where(eq(emailOutbox.id, row.id));
+    await tx.update(emailDeliveryAttempts).set({
+      state: resolution === "accepted" ? "accepted" : "definitely_rejected",
+      errorCode: resolution === "accepted" ? null : "operator_marked_retryable",
+      retryAt: resolution === "accepted" ? null : new Date(),
+      completedAt: new Date(),
+      leaseExpiresAt: null,
+    }).where(and(
+      eq(emailDeliveryAttempts.outboxId, row.id),
+      eq(emailDeliveryAttempts.state, "unknown"),
+    ));
+    const relatedDeliveries = await tx.select({
+      eventId: emailDeliveries.eventId,
+    }).from(emailDeliveries).where(eq(emailDeliveries.outboxId, row.id));
+    await tx.update(emailDeliveries).set({
+      status: resolution === "accepted" ? "sent" : "failed",
+      attemptState: resolution === "accepted" ? "accepted" : "definitely_rejected",
+      error: resolution === "accepted" ? null : "operator_marked_retryable",
+      updatedAt: new Date(),
+    }).where(eq(emailDeliveries.outboxId, row.id));
+    for (const delivery of relatedDeliveries) {
+      await tx.update(dunningEvents).set(
+        resolution === "accepted"
+          ? { status: "sent", sentAt: new Date(), lockedUntil: null, cancelReason: null }
+          : { status: "paused", lockedUntil: null, cancelReason: "operator_retry_approved" },
+      ).where(eq(dunningEvents.id, delivery.eventId));
+    }
+    await tx.insert(securityEvents).values({
+      userId: current.user.id,
+      orgId: row.orgId,
+      type: "email_unknown_resolved",
+      metadata: { outboxId: row.id, resolution, reason },
+    });
+  });
+  revalidatePath("/admin");
+}
+
+export async function releaseSendingSuspensionAction(formData: FormData) {
+  const current = await requireAdmin();
+  const orgId = String(formData.get("orgId") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
+  if (!orgId || !reason) return;
+  await db.transaction(async (tx) => {
+    await tx.update(orgs).set({
+      sendingStatus: "active",
+      sendingSuspendedAt: null,
+      sendingSuspendedReason: null,
+    }).where(and(
+      eq(orgs.id, orgId),
+      sql`${orgs.sendingStatus} in ('complaint_suspended','provider_suspended','identity_locked')`,
+    ));
+    await tx.insert(securityEvents).values({
+      userId: current.user.id,
+      orgId,
+      type: "email_sending_suspension_released",
+      metadata: { reason },
+    });
+  });
+  revalidatePath("/admin");
+}

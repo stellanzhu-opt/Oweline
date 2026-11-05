@@ -15,8 +15,9 @@
 
 1. **混合数据层**：`lib/stripe/provider.ts` 定义统一 Provider 接口（对齐 next-forge 的 provider 抽象思路），`mock.ts` 与 `live.ts` 各自实现；`STRIPE_MODE` 环境开关选择。mock 模式下「模拟事件」按钮走 `api/webhooks/stripe/connect` 的同一条处理路径，保证逻辑可测。
 2. **失败分类**：decline code → 四类（soft/expired/hard/invoice_unpaid）的映射收敛在 `lib/stripe/classify.ts`，未知码保守归 soft（先重试），空码归 invoice_unpaid；有单测覆盖。
-3. **催收引擎**：`lib/dunning/engine.ts` 的 `evaluatePause` / `dueOffsets` 是纯函数（对齐 cal.com 把业务决策抽纯函数便于测试的做法），暂停条件：已付/作废/争议/退订/24h 上限 5 封；事件唯一性靠 (invoiceId, ruleId) 查重来防重复投递。
-4. **邮件层**：mock 写 `email_outbox` 表（Dashboard 可预览），live 走 Resend，含品牌显示名、Reply-To、退订链接（HMAC token → suppression_list）。
+3. **催收引擎**：`lib/dunning/engine.ts` 的 `evaluatePause` / `dueOffsets` 是纯函数（对齐 cal.com 把业务决策抽纯函数便于测试的做法），暂停条件：已付/作废/争议/退订/24h 上限 5 封；当前通过单进程组织锁、事件查重和发送原子 claim 降低重复投递风险，(invoice_id, rule_id) 数据库唯一约束仍需 schema 审批。
+4. **邮件层**：mock 写 `email_outbox` 表（Dashboard 可预览），live 走 Resend，含品牌显示名、Reply-To、退订链接（短时 HMAC token → suppression_list），并向 provider 传幂等键。
+5. **Webhook 边界**：Connect endpoint 只处理连接账户事件，平台订阅事件使用独立 `/api/webhooks/stripe/platform` endpoint 与独立 secret；这条边界借鉴 Stripe 官方“平台账户事件与 connected account 事件分开路由”的模型。
 
 ## 检索时间
 

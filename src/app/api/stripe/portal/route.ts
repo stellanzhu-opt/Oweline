@@ -1,31 +1,62 @@
-import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
-import { getStripeMode } from "@/lib/stripe/provider";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { plansBilling } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { getAppUrl } from "@/lib/app-url";
+import { getCurrentUser, hasRecentStepUp } from "@/lib/security/authz";
+import { isSameOriginRequest } from "@/lib/security/http";
+import { creemApiBase, creemApiKey } from "@/lib/billing/creem";
 
-export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (getStripeMode() === "live") {
-    const { getStripe } = await import("@/lib/stripe/live");
-    // plans_billing stores the SUBSCRIPTION id; resolve its customer on the fly
-    // (there is no stripe_customer_id column — querying one 500s the route).
-    const [row] = await db
-      .select({ stripeSubscriptionId: plansBilling.stripeSubscriptionId })
-      .from(plansBilling)
-      .where(eq(plansBilling.userId, session.user!.id!))
-      .limit(1);
-    if (!row?.stripeSubscriptionId) return NextResponse.json({ error: "no subscription" }, { status: 400 });
-    const stripe = getStripe();
-    const sub = await stripe.subscriptions.retrieve(row.stripeSubscriptionId);
-    const customer = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
-    const portal = await stripe.billingPortal.sessions.create({
-      customer,
-      return_url: process.env.NEXT_PUBLIC_APP_URL + "/dashboard/billing",
-    });
-    return NextResponse.json({ url: portal.url });
+/**
+ * Creem merchant-of-record customer portal. Creem owns the subscription
+ * lifecycle, so we never mirror or edit it locally: we only ask Creem for a
+ * self-service link scoped to the customer id recorded by their webhooks.
+ */
+export async function POST(req: Request) {
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const current = await getCurrentUser();
+  if (!current) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!current.user.emailVerifiedAt) return NextResponse.json({ error: "email_unverified" }, { status: 403 });
+  if (!hasRecentStepUp(current)) return NextResponse.json({ error: "step_up_required" }, { status: 403 });
+
+  const [row] = await db
+    .select({ customerId: plansBilling.stripeCustomerId })
+    .from(plansBilling)
+    .where(eq(plansBilling.userId, current.user.id))
+    .limit(1);
+
+  const apiKey = creemApiKey();
+  if (!row?.customerId || !apiKey) {
+    return NextResponse.redirect(new URL("/dashboard/billing?error=no_subscription", getAppUrl()));
   }
-  return NextResponse.json({ url: null, mock: true });
+
+  let res: Response;
+  try {
+    res = await fetch(`${creemApiBase()}/v1/customers/billing`, {
+      method: "POST",
+      headers: { "x-api-key": apiKey, "content-type": "application/json" },
+      body: JSON.stringify({ customer_id: row.customerId }),
+    });
+  } catch {
+    return NextResponse.redirect(new URL("/dashboard/billing?error=portal_unreachable", getAppUrl()));
+  }
+  if (!res.ok) {
+    return NextResponse.redirect(new URL("/dashboard/billing?error=portal_failed", getAppUrl()));
+  }
+  const data = (await res.json()) as { customer_portal_link?: unknown };
+  const link = typeof data.customer_portal_link === "string" ? data.customer_portal_link : null;
+  if (!link) {
+    return NextResponse.redirect(new URL("/dashboard/billing?error=portal_failed", getAppUrl()));
+  }
+  // Only follow an https link to Creem's own host; never a client-controlled URL.
+  let target: URL;
+  try {
+    target = new URL(link);
+  } catch {
+    return NextResponse.redirect(new URL("/dashboard/billing?error=portal_failed", getAppUrl()));
+  }
+  if (target.protocol !== "https:") {
+    return NextResponse.redirect(new URL("/dashboard/billing?error=portal_failed", getAppUrl()));
+  }
+  return NextResponse.redirect(target.toString());
 }

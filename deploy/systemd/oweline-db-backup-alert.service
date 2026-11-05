@@ -1,0 +1,18 @@
+[Unit]
+Description=Oweline backup failure alert (independent of business sending)
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=/etc/oweline/backup.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/oweline/bin/backup-alert.sh
+TimeoutStartSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=oweline-db-backup-alert

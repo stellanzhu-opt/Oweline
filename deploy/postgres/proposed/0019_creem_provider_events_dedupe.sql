@@ -1,0 +1,9 @@
+-- Moved into the normal migration path.
+--
+-- The authoritative definition now lives in
+-- drizzle/0019_creem_provider_events_dedupe.sql so that drizzle-kit migrate
+-- applies it. Do not maintain a second copy here: this file is kept only as
+-- a pointer so that reviewers can find the original proposal.
+--
+-- To add the index to a database that already ran the migrations without it,
+-- use deploy/scripts/apply-creem-dedupe-index.sh (idempotent).

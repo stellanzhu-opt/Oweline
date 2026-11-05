@@ -1,0 +1,7 @@
+# Deprecated location.
+#
+# The executable workflow now lives at:
+#   .github/workflows/ci.yml
+#
+# It assumes this repository's root is the current `charget` directory and
+# therefore does not use the old `working-directory: charget` paths.

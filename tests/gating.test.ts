@@ -9,9 +9,10 @@ import { trialDaysLeft } from "@/lib/plans/plan";
 describe("resolvePlanRow", () => {
   const now = new Date("2026-10-20T00:00:00Z");
   it("maps paid plans to their tier config", () => {
-    expect(resolvePlanRow({ plan: "starter", status: "active", trialEndsAt: null }, now).id).toBe("starter");
-    expect(resolvePlanRow({ plan: "growth", status: "active", trialEndsAt: null }, now).id).toBe("growth");
-    expect(resolvePlanRow({ plan: "scale", status: "active", trialEndsAt: null }, now).id).toBe("scale");
+    const currentPeriodEnd = new Date(now.getTime() + 5 * 86_400_000);
+    expect(resolvePlanRow({ plan: "starter", status: "active", trialEndsAt: null, currentPeriodEnd }, now).id).toBe("starter");
+    expect(resolvePlanRow({ plan: "growth", status: "active", trialEndsAt: null, currentPeriodEnd }, now).id).toBe("growth");
+    expect(resolvePlanRow({ plan: "scale", status: "active", trialEndsAt: null, currentPeriodEnd }, now).id).toBe("scale");
   });
   it("missing row resolves to read-only (defensive default)", () => {
     expect(resolvePlanRow(undefined, now).id).toBe("read_only");
@@ -28,11 +29,31 @@ describe("resolvePlanRow", () => {
     expect(resolvePlanRow(row, now).features.approvals).toBe(false);
   });
   it("demo account keeps full access (mock review build only)", () => {
-    expect(resolvePlanRow({ plan: "free", status: "active", trialEndsAt: null }, now).id).toBe("free");
+    expect(resolvePlanRow({ plan: "free", status: "active", trialEndsAt: null }, now, { isDemo: true }).id).toBe("demo");
+  });
+  it("a real account with a legacy free row is read-only, never unlimited", () => {
+    expect(resolvePlanRow({ plan: "free", status: "active", trialEndsAt: null }, now).id).toBe("read_only");
   });
   it("canceled subscription falls back to read-only; past_due keeps grace", () => {
     expect(resolvePlanRow({ plan: "growth", status: "canceled", trialEndsAt: null }, now).id).toBe("read_only");
-    expect(resolvePlanRow({ plan: "growth", status: "past_due", trialEndsAt: null }, now).id).toBe("growth");
+    const pastDueSince = new Date(now.getTime() - 86_400_000);
+    expect(resolvePlanRow({ plan: "growth", status: "past_due", trialEndsAt: null, pastDueSince }, now).id).toBe("growth");
+    expect(resolvePlanRow({ plan: "growth", status: "past_due", trialEndsAt: null, pastDueSince: new Date(now.getTime() - 8 * 86_400_000) }, now).id).toBe("read_only");
+  });
+  it("trialing subscriptions require a current, recently synced period", () => {
+    expect(resolvePlanRow({ plan: "growth", status: "trialing", trialEndsAt: null }, now).id).toBe("read_only");
+    expect(resolvePlanRow({
+      plan: "growth",
+      status: "trialing",
+      trialEndsAt: null,
+      currentPeriodEnd: new Date(now.getTime() + 86_400_000),
+    }, now).id).toBe("growth");
+    expect(resolvePlanRow({
+      plan: "growth",
+      status: "trialing",
+      trialEndsAt: null,
+      currentPeriodEnd: new Date(now.getTime() - 3 * 86_400_000),
+    }, now).id).toBe("read_only");
   });
 });
 
@@ -51,49 +72,67 @@ describe("monthlyInvoiceVolumeUsd", () => {
   it("ignores invoices older than 90 days", () => {
     expect(monthlyInvoiceVolumeUsd([{ amountDue: 500_000, createdAtStripe: daysAgo(91) }], now)).toBe(0);
   });
+  it("fails closed when recent volume contains an unsupported currency", () => {
+    expect(monthlyInvoiceVolumeUsd([
+      { amountDue: 100_000, currency: "usd", createdAtStripe: daysAgo(10) },
+      { amountDue: 100_000, currency: "eur", createdAtStripe: daysAgo(20) },
+    ], now)).toBe(Number.POSITIVE_INFINITY);
+  });
 });
 
-describe("V1.2 tier reallocation matrix", () => {
-  it("starter gains basic contact CC, delegation and notifications (volume axis differentiates tiers)", () => {
-    expect(tierAllows(TIERS.starter, "basicContact")).toBe(true);
-    expect(tierAllows(TIERS.starter, "gradualDelegation")).toBe(true);
-    expect(tierAllows(TIERS.starter, "notifications")).toBe(true);
-    expect(tierAllows(TIERS.starter, "approvals")).toBe(true);
-    expect(tierAllows(TIERS.starter, "csvExport")).toBe(true);
+describe("V1.8 value-based tier matrix", () => {
+  it("gives every paid tier the complete workflow", () => {
+    for (const tier of [TIERS.starter, TIERS.growth, TIERS.scale]) {
+      expect(tierAllows(tier, "approvals")).toBe(true);
+      expect(tierAllows(tier, "gradualDelegation")).toBe(true);
+      expect(tierAllows(tier, "notifications")).toBe(true);
+      expect(tierAllows(tier, "csvExport")).toBe(true);
+      expect(tierAllows(tier, "dataImport")).toBe(true);
+      expect(tierAllows(tier, "customRules")).toBe(true);
+    }
   });
-  it("starter keeps quantity-capped custom rules; growth unlocks advanced routing", () => {
-    expect(tierAllows(TIERS.starter, "customRules")).toBe(true);
-    expect(TIERS.starter.maxRulesPerCategory).toBe(4);
-    expect(tierAllows(TIERS.starter, "advancedRouting")).toBe(false);
-    expect(tierAllows(TIERS.growth, "advancedRouting")).toBe(true);
-    expect(TIERS.growth.maxRulesPerCategory).toBe(Number.POSITIVE_INFINITY);
+  it("uses rule count only as an anti-abuse guardrail", () => {
+    expect(TIERS.starter.maxRulesPerCategory).toBe(8);
+    expect(TIERS.growth.maxRulesPerCategory).toBe(8);
+    expect(TIERS.scale.maxRulesPerCategory).toBe(8);
   });
-  it("custom domain / slack / AI drafting are growth-tier, API is scale-tier", () => {
-    expect(tierAllows(TIERS.starter, "customDomain")).toBe(false);
-    expect(tierAllows(TIERS.growth, "customDomain")).toBe(true);
-    expect(tierAllows(TIERS.growth, "slack")).toBe(true);
-    expect(tierAllows(TIERS.growth, "aiDrafting")).toBe(true);
-    expect(tierAllows(TIERS.growth, "api")).toBe(false);
-    expect(tierAllows(TIERS.scale, "api")).toBe(true);
+  it("differentiates Growth with capabilities Starter cannot use", () => {
+    expect(TIERS.starter.ruleConditions).toBe(false);
+    expect(TIERS.growth.ruleConditions).toBe(true);
+    expect(TIERS.starter.slackNotifications).toBe(false);
+    expect(TIERS.growth.slackNotifications).toBe(true);
+    expect(TIERS.starter.reportExport).toBe(false);
+    expect(TIERS.growth.reportExport).toBe(true);
+    expect(TIERS.starter.maxStripeConnections).toBe(1);
+    expect(TIERS.growth.maxStripeConnections).toBe(3);
+    expect(TIERS.scale.maxStripeConnections).toBe(10);
+  });
+  it("scales recipient ceilings with the tier", () => {
+    expect(TIERS.starter.maxRecipientsPerEmail).toBe(3);
+    expect(TIERS.growth.maxRecipientsPerEmail).toBe(10);
+    expect(TIERS.scale.maxRecipientsPerEmail).toBe(20);
   });
   it("read-only tier blocks every actionable feature but keeps dashboards", () => {
     expect(READ_ONLY_TIER.features.dashboards).toBe(true);
     expect(READ_ONLY_TIER.features.approvals).toBe(false);
     expect(READ_ONLY_TIER.features.customRules).toBe(false);
     expect(READ_ONLY_TIER.features.notifications).toBe(false);
+    expect(READ_ONLY_TIER.ruleConditions).toBe(false);
   });
   it("trial tier is growth-level for 14 days", () => {
     expect(TRIAL_DAYS).toBe(14);
     expect(TRIAL_TIER.features).toEqual(TIERS.growth.features);
   });
-  it("rule cap covers the default 4-step sequence for starter", () => {
-    expect(canAddRule(TIERS.starter, 3)).toBe(true);
-    expect(canAddRule(TIERS.starter, 4)).toBe(false);
-    expect(canAddRule(TIERS.growth, 99)).toBe(true);
+  it("rule cap is an identical eight-step guardrail on every paid tier", () => {
+    expect(canAddRule(TIERS.starter, 7)).toBe(true);
+    expect(canAddRule(TIERS.starter, 8)).toBe(false);
+    expect(canAddRule(TIERS.growth, 7)).toBe(true);
+    expect(canAddRule(TIERS.growth, 8)).toBe(false);
   });
-  it("free tier stays fully operable for the local review build", () => {
-    expect(FREE_TIER.maxRulesPerCategory).toBe(Number.POSITIVE_INFINITY);
+  it("demo tier stays fully operable for the local review build", () => {
+    expect(FREE_TIER.maxRulesPerCategory).toBe(8);
     expect(FREE_TIER.features.notifications).toBe(true);
+    expect(FREE_TIER.id).toBe("demo");
   });
 });
 
@@ -118,3 +157,5 @@ describe("trialDaysLeft", () => {
     expect(trialDaysLeft(null, now)).toBeNull();
   });
 });
+
+

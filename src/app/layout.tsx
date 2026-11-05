@@ -1,30 +1,32 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
+import { VisitTracker } from "@/components/visit-tracker";
 import { getLang } from "@/i18n";
+import { headers } from "next/headers";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   title: {
-    default: "ChargeRecover — Recover failed payments without chasing customers",
-    template: "%s · ChargeRecover",
+    default: "Oweline — Recover failed payments without chasing customers",
+    template: "%s · Oweline",
   },
   description:
-    "ChargeRecover connects to Stripe, classifies failed payments, and runs approval-first follow-ups across email and Telegram.",
-  applicationName: "ChargeRecover",
+    "Oweline connects to Stripe, classifies failed payments, and runs approval-first follow-ups across email and Telegram.",
+  applicationName: "Oweline",
   keywords: ["Stripe dunning", "failed payments", "accounts receivable", "invoice recovery", "B2B billing"],
-  authors: [{ name: "ChargeRecover" }],
-  creator: "ChargeRecover",
+  authors: [{ name: "Oweline" }],
+  creator: "Oweline",
   openGraph: {
     type: "website",
-    siteName: "ChargeRecover",
-    title: "ChargeRecover — Recover failed payments without chasing customers",
+    siteName: "Oweline",
+    title: "Oweline — Recover failed payments without chasing customers",
     description: "Classify declines, run approval-first recovery cadences, and attribute every recovered dollar.",
-    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "ChargeRecover" }],
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Oweline" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "ChargeRecover",
+    title: "Oweline",
     description: "Recover failed payments without chasing customers.",
     images: ["/opengraph-image"],
   },
@@ -35,19 +37,20 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8f5ef" },
     { media: "(prefers-color-scheme: dark)", color: "#0e141d" },
+    { media: "(prefers-color-scheme: light)", color: "#f8f5ef" },
   ],
 };
 
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('cr-theme');var d=t==='dark';document.documentElement.classList.toggle('dark',d);document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
+const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('cr-theme');var d=t!=='light';document.documentElement.classList.toggle('dark',d);document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const lang = await getLang();
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang={lang === "zh" ? "zh-CN" : "en"} suppressHydrationWarning>
+    <html lang={lang === "zh" ? "zh-CN" : "en"} className="dark" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script suppressHydrationWarning nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
         <a
@@ -56,7 +59,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         >
           Skip to content
         </a>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <VisitTracker />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );
