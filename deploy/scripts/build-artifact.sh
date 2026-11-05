@@ -9,11 +9,29 @@ DIST="${ROOT}/dist"
 ARTIFACT_DIR="${DIST}/artifact"
 ARTIFACT="${DIST}/oweline-web-${SHA}.tar.gz"
 
+# NEXT_PUBLIC_* values are inlined into the bundle at build time. A local
+# .env file would therefore bake a development origin into the production
+# artifact: canonical links, the sitemap, the robots.txt and every OAuth or
+# billing redirect would point at localhost. The build refuses to run with a
+# local env file present and takes the origin from the environment instead.
+if [[ -f "${ROOT}/.env.local" || -f "${ROOT}/.env" ]]; then
+  echo "a local .env file is present; it would override the production origin baked into the artifact" >&2
+  echo "move it out of the repository root before building a production artifact" >&2
+  exit 1
+fi
+: "${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL must be set to the production origin, for example https://www.oweline.com}"
+if ! [[ "${NEXT_PUBLIC_APP_URL}" =~ ^https://[^[:space:]/]+ ]]; then
+  echo "NEXT_PUBLIC_APP_URL must be an https:// origin, got: ${NEXT_PUBLIC_APP_URL}" >&2
+  exit 1
+fi
+export NEXT_PUBLIC_APP_URL
+export NEXT_OUTPUT_STANDALONE=1
+
 pnpm install --frozen-lockfile
 pnpm exec tsc --noEmit
 pnpm test
 pnpm lint
-NEXT_OUTPUT_STANDALONE=1 pnpm build
+pnpm build
 
 rm -rf "${ARTIFACT_DIR}"
 mkdir -p "${ARTIFACT_DIR}/.next" "${DIST}"
@@ -28,6 +46,15 @@ cp -a "${ROOT}/scripts" "${ARTIFACT_DIR}/scripts"
 cp -a "${ROOT}/package.json" "${ARTIFACT_DIR}/package.json"
 cp -a "${ROOT}/pnpm-lock.yaml" "${ARTIFACT_DIR}/pnpm-lock.yaml"
 cp -a "${ROOT}/deploy" "${ARTIFACT_DIR}/deploy"
+
+# The built bundle is the thing that is served. A development origin inside
+# it means canonical links, the sitemap and the OAuth redirects point at
+# localhost, so the artifact is rejected before it can be published.
+if grep -rlq -E 'http://localhost:[0-9]+' "${ARTIFACT_DIR}/.next" 2>/dev/null; then
+  echo "the built bundle contains a localhost origin" >&2
+  grep -rl -E 'http://localhost:[0-9]+' "${ARTIFACT_DIR}/.next" 2>/dev/null | sed -n '1,10p' >&2
+  exit 1
+fi
 
 tar -czf "${ARTIFACT}" -C "${ARTIFACT_DIR}" .
 (

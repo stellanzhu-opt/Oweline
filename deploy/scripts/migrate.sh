@@ -16,6 +16,12 @@ set -a
 source "${ENV_FILE}"
 set +a
 
+# drizzle-kit is installed globally under the Node prefix that install-server.sh
+# provisions. The migration script runs outside systemd, so the prefix has to
+# be on PATH explicitly.
+NODE_BIN_DIR="$(cd "$(dirname "${NODE_BIN}")" && pwd)"
+export PATH="${NODE_BIN_DIR}:${PATH}"
+
 : "${DATABASE_URL:?DATABASE_URL is required}"
 MIGRATION_DIR="${MIGRATION_DIR:-/opt/oweline/current}"
 cd "${MIGRATION_DIR}"

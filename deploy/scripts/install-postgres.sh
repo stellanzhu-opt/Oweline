@@ -18,14 +18,22 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 PG_MAJOR="${PG_MAJOR:-16}"
 PG_BIN="/usr/pgsql-${PG_MAJOR}/bin"
-PGDATA="${PGDATA:-/var/lib/pgsql/data}"
+PGDATA="${PGDATA:-/var/lib/pgsql/16/data}"
 
 # Upstream PGDG reorganised its yum layout: the historical
 # /pub/repos/yum/EL-8-x86_64/ path now returns 404 and the current layout is
 # /pub/repos/yum/<major>/redhat/<distro>-<arch>/.
 PG_REPO_BASEURL="https://download.postgresql.org/pub/repos/yum/${PG_MAJOR}/redhat/rhel-8-x86_64"
-PG_REPO_GPGKEY_URL="https://download.postgresql.org/pub/repos/yum/keys/RPM-GPG-KEY-PGDG"
-PG_REPO_GPGKEY_SHA256="8fd157ed237ce8a2e166223164ce330ede792a3cf0f19f5bf9ca81607d24cd68"
+# The upstream keys directory states that the PGDG-prefixed key files sign
+# PostgreSQL 11 and above, while the archived RPM-GPG-KEY-PGDG file only
+# carries the 2008 DSA key used for v10 and older. The 16.x RPMs and the
+# repository metadata are signed by 40BCA2B408B40D20, so the RHEL key file
+# is the one that has to be pinned here.
+PG_REPO_GPGKEY_URL="https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL"
+PG_REPO_GPGKEY_SHA256="a70c9527426017d00fa4e6f9d2941d515357a27a7be82e155248ece53bbe5453"
+# The fingerprint is asserted as well, so a swapped file fails even if the
+# SHA-256 pin were ever updated by mistake.
+PG_REPO_GPGKEY_FINGERPRINT="D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"
 # Pinned package release (verified against the PGDG primary metadata).
 PG_PACKAGE_RELEASE="${PG_PACKAGE_RELEASE:-16.15-1PGDG.rhel8.10}"
 
@@ -73,6 +81,10 @@ cleanup() { rm -f "${KEY_FILE}"; }
 trap cleanup EXIT
 curl -fsSL --retry 3 -o "${KEY_FILE}" "${PG_REPO_GPGKEY_URL}"
 echo "${PG_REPO_GPGKEY_SHA256}  ${KEY_FILE}" | sha256sum -c - >/dev/null
+if ! gpg --show-keys --with-colons "${KEY_FILE}" 2>/dev/null | grep -q "^fpr:::::::::${PG_REPO_GPGKEY_FINGERPRINT}:"; then
+  echo "the PGDG key file does not carry the expected fingerprint ${PG_REPO_GPGKEY_FINGERPRINT}" >&2
+  exit 1
+fi
 rpm --import "${KEY_FILE}"
 install -d -m 0755 /etc/yum.repos.d
 cat > "/etc/yum.repos.d/pgdg-${PG_MAJOR}.repo" <<REPOEOF

@@ -29,7 +29,7 @@ NODE_BIN="${NODE_BIN:-/opt/oweline/node/bin/node}"
 OSS_INTERNAL="${BACKUP_OSS_ENDPOINT:-https://oss-us-east-1-internal.aliyuncs.com}"
 RESTORE_ROOT="${RESTORE_ROOT:-/var/lib/oweline/restore-check}"
 SCRATCH_PORT="${SCRATCH_PORT:-55432}"
-PRODUCTION_PGDATA="${PRODUCTION_PGDATA:-/var/lib/pgsql/data}"
+PRODUCTION_PGDATA="${PRODUCTION_PGDATA:-/var/lib/pgsql/16/data}"
 PRODUCTION_PORT="${PRODUCTION_PORT:-5432}"
 
 FROM_OSS=0

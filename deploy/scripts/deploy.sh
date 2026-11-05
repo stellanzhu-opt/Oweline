@@ -86,5 +86,11 @@ echo "release ${SHA} active"
 mapfile -t old < <(find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' \
   | sort -nr | tail -n +4 | cut -d' ' -f2-)
 for path in "${old[@]:-}"; do
-  [[ -n "${path}" && "${path}" == "${RELEASES_DIR}"/* ]] && rm -rf "${path}"
+  # The guard is the statement, so an empty or out-of-scope path must not be
+  # the last command of the loop: under `set -e` a false condition there would
+  # abort the script after a successful deployment.
+  if [[ -n "${path}" && "${path}" == "${RELEASES_DIR}"/* ]]; then
+    rm -rf "${path}"
+  fi
 done
+exit 0

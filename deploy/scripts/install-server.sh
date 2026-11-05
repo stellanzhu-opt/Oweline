@@ -64,7 +64,10 @@ if ! command -v ossutil >/dev/null 2>&1; then
 fi
 
 # Pinned migration CLI. The web artifact never builds Next.js on this host.
-npm install --global drizzle-kit@0.31.11
+# drizzle-kit imports "drizzle-orm/version" from its own resolution path, so
+# drizzle-orm has to live in the same global prefix; the standalone artifact
+# does not ship it.
+npm install --global drizzle-kit@0.31.11 drizzle-orm@0.45.4 postgres@3.4.9
 
 install -m 0644 "${REPO_ROOT}/deploy/systemd/oweline-web.service" /etc/systemd/system/oweline-web.service
 install -m 0644 "${REPO_ROOT}/deploy/systemd/oweline-worker.service" /etc/systemd/system/oweline-worker.service
@@ -111,13 +114,29 @@ systemctl daemon-reload
 # service is allowed would lock the operator out, so the SSH service is added
 # first and the reload is only accepted when sshd is still listening.
 if [[ "${OWELINE_ENABLE_FIREWALLD:-1}" == "1" ]]; then
-  firewall-cmd --permanent --add-service=ssh
-  firewall-cmd --permanent --add-service=http
-  firewall-cmd --permanent --add-service=https
-  if firewall-cmd --reload && ss -lnt | grep -q ':22'; then
-    systemctl enable --now firewalld
+  # firewalld is the host-level second layer. A host where the daemon is not
+  # running must not abort the install: `firewall-cmd` exits non-zero and
+  # `set -e` would kill the whole deployment. The Alibaba Cloud security
+  # group stays the primary boundary in that case.
+  if ! systemctl is-active --quiet firewalld; then
+    # The AL3 default public zone already carries the ssh service, so
+    # starting the daemon keeps the operator reachable. If the start fails
+    # the host is left exactly as it was.
+    systemctl start firewalld || true
+  fi
+  if systemctl is-active --quiet firewalld; then
+    firewall-cmd --permanent --add-service=ssh || true
+    firewall-cmd --permanent --add-service=http || true
+    firewall-cmd --permanent --add-service=https || true
+    # cockpit is not part of this deployment and would expose an extra port.
+    firewall-cmd --permanent --remove-service=cockpit || true
+    if firewall-cmd --reload && ss -lnt | grep -q ':22'; then
+      systemctl enable firewalld
+    else
+      echo "firewalld reload failed or sshd is not listening; leaving firewalld disabled" >&2
+    fi
   else
-    echo "firewalld reload failed or sshd is not listening; leaving firewalld disabled" >&2
+    echo "firewalld is not running; the host firewall is left to the Alibaba Cloud security group" >&2
   fi
 else
   echo "firewalld skipped (OWELINE_ENABLE_FIREWALLD=0)"
