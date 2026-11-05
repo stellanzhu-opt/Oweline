@@ -44,6 +44,20 @@ for required in server.js scripts/worker.mjs scripts/worker-health.mjs drizzle d
   [[ -e "${RELEASE_DIR}/${required}" ]] || { echo "artifact missing ${required}" >&2; exit 1; }
 done
 
+# The operational helpers in /opt/oweline/bin are root-executed by systemd and
+# by the CI forced command. They have to follow the release, otherwise a fix
+# to a backup or deploy script would only apply on the next server bootstrap.
+for helper in migrate.sh deploy.sh rollback.sh smoke-test.sh check-instance.sh \
+  backup-db.sh verify-backup-restore.sh verify-migrations.sh \
+  apply-creem-dedupe-index.sh backup-alert.sh ci-deploy.sh; do
+  if [[ -f "${RELEASE_DIR}/deploy/scripts/${helper}" ]]; then
+    install -m 0755 "${RELEASE_DIR}/deploy/scripts/${helper}" "/opt/oweline/bin/${helper}"
+  fi
+done
+if [[ -f "${RELEASE_DIR}/deploy/scripts/backup-crypto.mjs" ]]; then
+  install -m 0755 "${RELEASE_DIR}/deploy/scripts/backup-crypto.mjs" /opt/oweline/bin/backup-crypto.mjs
+fi
+
 chown -R root:root "${RELEASE_DIR}"
 install -d -o oweline -g oweline -m 0750 /var/lib/oweline/next-cache
 rm -rf "${RELEASE_DIR}/.next/cache"
