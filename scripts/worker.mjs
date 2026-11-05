@@ -7,17 +7,14 @@ const baseUrl = (process.env.WORKER_BASE_URL || "http://127.0.0.1:3000").replace
 const cronSecret = process.env.CRON_SECRET?.trim() || "";
 const heartbeatFile = process.env.WORKER_HEARTBEAT_FILE || "/var/lib/oweline/worker-heartbeat";
 let stopping = false;
-// Resolves when the process is asked to stop. The wait between two scheduled
-// tasks has to be interruptible, otherwise systemd waits for the full sleep
-// interval and eventually kills the worker with SIGKILL.
-let resolveStopped;
-const stopped = new Promise((resolve) => {
-  resolveStopped = resolve;
-});
+// The scheduled wait is aborted on shutdown. Leaving the timer alive would
+// keep the event loop busy and delay systemd until the timer fires, which is
+// what previously ended in a SIGKILL after the stop timeout.
+const stopController = new AbortController();
 function requestStop() {
   if (stopping) return;
   stopping = true;
-  resolveStopped();
+  stopController.abort();
 }
 
 function log(record) {
@@ -93,12 +90,15 @@ async function main() {
     log({ level: "info", event: "next_task", task: next.task.name, at: next.at.toISOString() });
     while (!stopping && Date.now() < next.at.getTime()) {
       const remaining = next.at.getTime() - Date.now();
-      // The sleep is raced against the stop signal so a shutdown does not
-      // have to wait for the remainder of the interval.
-      await Promise.race([
-        sleep(Math.min(60_000, Math.max(250, remaining))),
-        stopped,
-      ]);
+      try {
+        await sleep(Math.min(60_000, Math.max(250, remaining)), undefined, {
+          signal: stopController.signal,
+        });
+      } catch (error) {
+        // An abort is the expected shutdown path; anything else is a real
+        // failure and must surface in the journal.
+        if (!stopping) throw error;
+      }
     }
     if (stopping) break;
     await callTask(next.task);

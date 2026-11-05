@@ -7,9 +7,8 @@
 # against a strict pattern before anything is executed.
 set -euo pipefail
 
-LOG=/var/log/oweline/deploy.log
+LOG="${DEPLOY_HOME:-/var/lib/oweline-deploy}/deploy.log"
 mkdir -p "$(dirname "${LOG}")"
-chmod 0750 "$(dirname "${LOG}")"
 
 log() {
   printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "${LOG}"

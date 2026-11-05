@@ -77,7 +77,7 @@ systemctl daemon-reload
 systemctl start oweline-web
 
 for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:3000/api/health" >/dev/null; then
+  if curl -fsS "http://127.0.0.1:3000/api/health" >/dev/null 2>&1; then
     break
   fi
   sleep 2
