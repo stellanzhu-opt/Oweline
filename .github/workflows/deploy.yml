@@ -42,7 +42,7 @@ jobs:
           name: oweline-web-${{ github.sha }}
           path: |
             dist/oweline-web-*.tar.gz
-            dist/owline-web-*.tar.gz.sha256
+            dist/oweline-web-*.tar.gz.sha256
           retention-days: 7
 
   deploy:
@@ -88,7 +88,7 @@ jobs:
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: |
           ARTIFACT="dist/oweline-web-${GITHUB_SHA}.tar.gz"
-          ARTIFACT_SHA="dist/owline-web-${GITHUB_SHA}.tar.gz.sha256"
+          ARTIFACT_SHA="dist/oweline-web-${GITHUB_SHA}.tar.gz.sha256"
           ossutil cp "${ARTIFACT}" "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" \
             -f -e "${OSS_ENDPOINT}" -i "${OSS_ACCESS_KEY_ID}" -k "${OSS_ACCESS_KEY_SECRET}"
           ossutil cp "${ARTIFACT_SHA}" "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" \

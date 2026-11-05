@@ -7,6 +7,18 @@ const baseUrl = (process.env.WORKER_BASE_URL || "http://127.0.0.1:3000").replace
 const cronSecret = process.env.CRON_SECRET?.trim() || "";
 const heartbeatFile = process.env.WORKER_HEARTBEAT_FILE || "/var/lib/oweline/worker-heartbeat";
 let stopping = false;
+// Resolves when the process is asked to stop. The wait between two scheduled
+// tasks has to be interruptible, otherwise systemd waits for the full sleep
+// interval and eventually kills the worker with SIGKILL.
+let resolveStopped;
+const stopped = new Promise((resolve) => {
+  resolveStopped = resolve;
+});
+function requestStop() {
+  if (stopping) return;
+  stopping = true;
+  resolveStopped();
+}
 
 function log(record) {
   process.stdout.write(`${JSON.stringify({ ts: new Date().toISOString(), ...record })}\n`);
@@ -72,15 +84,21 @@ async function main() {
     return;
   }
 
-  process.on("SIGTERM", () => { stopping = true; });
-  process.on("SIGINT", () => { stopping = true; });
+  process.on("SIGTERM", requestStop);
+  process.on("SIGINT", requestStop);
   recordHeartbeat();
 
   while (!stopping) {
     const next = earliestTaskRun(new Date());
     log({ level: "info", event: "next_task", task: next.task.name, at: next.at.toISOString() });
     while (!stopping && Date.now() < next.at.getTime()) {
-      await sleep(Math.min(60_000, Math.max(250, next.at.getTime() - Date.now())));
+      const remaining = next.at.getTime() - Date.now();
+      // The sleep is raced against the stop signal so a shutdown does not
+      // have to wait for the remainder of the interval.
+      await Promise.race([
+        sleep(Math.min(60_000, Math.max(250, remaining))),
+        stopped,
+      ]);
     }
     if (stopping) break;
     await callTask(next.task);

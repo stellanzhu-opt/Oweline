@@ -102,11 +102,24 @@ systemctl daemon-reload
 
 # The backup unit depends on the PostgreSQL unit. PGDG ships
 # postgresql-<major>.service on RHEL 8, but the name is detected at install
-# time instead of being assumed.
+# time instead of being assumed. install-postgres.sh writes the detected
+# name once the server package is installed; before that the generic unit
+# name is kept.
 PG_SYSTEMD_UNIT="$(cat /etc/oweline/pg-systemd-unit 2>/dev/null || true)"
+if [[ -z "${PG_SYSTEMD_UNIT}" ]]; then
+  for candidate in postgresql-16.service postgresql.service; do
+    if systemctl list-unit-files "${candidate}" --no-legend 2>/dev/null | grep -q "^${candidate}"; then
+      PG_SYSTEMD_UNIT="${candidate}"
+      printf '%s\n' "${PG_SYSTEMD_UNIT}" > /etc/oweline/pg-systemd-unit
+      break
+    fi
+  done
+fi
 if [[ -n "${PG_SYSTEMD_UNIT}" ]]; then
   sed -i "s|^Requires=.*postgresql.*service$|Requires=${PG_SYSTEMD_UNIT}|" /etc/systemd/system/oweline-db-backup.service
   sed -i "s|^After=.*postgresql.*service$|After=${PG_SYSTEMD_UNIT}|" /etc/systemd/system/oweline-db-backup.service
+  # The backup also needs the PostgreSQL binaries on PATH.
+  sed -i "s|^Environment=PATH=.*$|Environment=PATH=/usr/pgsql-16/bin:/opt/oweline/node/bin:/usr/local/bin:/usr/bin:/bin|" /etc/systemd/system/oweline-db-backup.service
 fi
 systemctl daemon-reload
 
@@ -149,7 +162,9 @@ else
   echo "place Cloudflare Origin Certificate at /etc/nginx/ssl/oweline-origin.{pem,key}, then run: nginx -t && systemctl enable --now nginx"
 fi
 # Boot-time units must come back automatically after a reboot.
-systemctl enable oweline-web.service oweline-worker.service oweline-worker-health.timer oweline-db-backup.timer
+# The units are started as well: a timer that is only enabled never fires.
+systemctl enable --now oweline-web.service oweline-worker.service \
+  oweline-worker-health.timer oweline-db-backup.timer
 
 systemd-analyze verify /etc/systemd/system/oweline-web.service /etc/systemd/system/oweline-worker.service \
   /etc/systemd/system/oweline-worker-health.service /etc/systemd/system/oweline-worker-health.timer \

@@ -27,7 +27,7 @@ PG_BIN="${PG_BIN:-/usr/pgsql-16/bin}"
 CRYPTO_TOOL="${CRYPTO_TOOL:-/opt/oweline/bin/backup-crypto.mjs}"
 NODE_BIN="${NODE_BIN:-/opt/oweline/node/bin/node}"
 OSS_INTERNAL="${BACKUP_OSS_ENDPOINT:-https://oss-us-east-1-internal.aliyuncs.com}"
-RESTORE_ROOT="${RESTORE_ROOT:-/var/lib/oweline/restore-check}"
+RESTORE_ROOT="${RESTORE_ROOT:-/var/lib/pgsql/restore-check}"
 SCRATCH_PORT="${SCRATCH_PORT:-55432}"
 PRODUCTION_PGDATA="${PRODUCTION_PGDATA:-/var/lib/pgsql/16/data}"
 PRODUCTION_PORT="${PRODUCTION_PORT:-5432}"
@@ -125,10 +125,10 @@ echo "==> restoring into the scratch database"
   --no-owner --no-privileges --dbname=restore_check "${WORKDIR}/restore.dump"
 
 echo "==> sanity checks"
-USERS="$(psql -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from users")"
-ORGS="$(psql -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from orgs")"
-MIGRATIONS="$(psql -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from drizzle.__drizzle_migrations")"
-TABLES="$(psql -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from information_schema.tables where table_schema='public'")"
+USERS="$("${PG_BIN}/psql" -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from users")"
+ORGS="$("${PG_BIN}/psql" -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from orgs")"
+MIGRATIONS="$("${PG_BIN}/psql" -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from drizzle.__drizzle_migrations")"
+TABLES="$("${PG_BIN}/psql" -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres -tA -d restore_check -c "select count(*) from information_schema.tables where table_schema='public'")"
 for value in "${USERS}" "${ORGS}" "${MIGRATIONS}" "${TABLES}"; do
   [[ "${value}" =~ ^[0-9]+$ ]] || { echo "sanity check returned a non-numeric value" >&2; exit 1; }
 done

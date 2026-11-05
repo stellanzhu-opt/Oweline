@@ -17,6 +17,9 @@ const eslintConfig = [
       ".next/**",
       "out/**",
       "build/**",
+      // The packaging output is generated and is not part of the source
+      // tree. Linting it would report the bundled output as project code.
+      "dist/**",
       "next-env.d.ts",
       "scripts/**",
     ],

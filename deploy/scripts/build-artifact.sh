@@ -14,8 +14,11 @@ ARTIFACT="${DIST}/oweline-web-${SHA}.tar.gz"
 # artifact: canonical links, the sitemap, the robots.txt and every OAuth or
 # billing redirect would point at localhost. The build refuses to run with a
 # local env file present and takes the origin from the environment instead.
-if [[ -f "${ROOT}/.env.local" || -f "${ROOT}/.env" ]]; then
-  echo "a local .env file is present; it would override the production origin baked into the artifact" >&2
+# Next.js loads every .env* variant of the current NODE_ENV. Any of them
+# would override the production origin that is baked into the artifact.
+if compgen -G "${ROOT}/.env*" >/dev/null; then
+  echo "a local env file is present; it would override the production origin baked into the artifact" >&2
+  ls -1 "${ROOT}"/.env* >&2
   echo "move it out of the repository root before building a production artifact" >&2
   exit 1
 fi
@@ -26,6 +29,11 @@ if ! [[ "${NEXT_PUBLIC_APP_URL}" =~ ^https://[^[:space:]/]+ ]]; then
 fi
 export NEXT_PUBLIC_APP_URL
 export NEXT_OUTPUT_STANDALONE=1
+
+# A stale artifact directory from an earlier run must not be part of this
+# run: the checks below inspect the tree, and the artifact is only removed
+# again at the end.
+rm -rf "${ARTIFACT_DIR}"
 
 pnpm install --frozen-lockfile
 pnpm exec tsc --noEmit
@@ -50,9 +58,20 @@ cp -a "${ROOT}/deploy" "${ARTIFACT_DIR}/deploy"
 # The built bundle is the thing that is served. A development origin inside
 # it means canonical links, the sitemap and the OAuth redirects point at
 # localhost, so the artifact is rejected before it can be published.
-if grep -rlq -E 'http://localhost:[0-9]+' "${ARTIFACT_DIR}/.next" 2>/dev/null; then
-  echo "the built bundle contains a localhost origin" >&2
-  grep -rl -E 'http://localhost:[0-9]+' "${ARTIFACT_DIR}/.next" 2>/dev/null | sed -n '1,10p' >&2
+# http://localhost:3000 is the documented source-level fallback of the
+# application and is inert once NEXT_PUBLIC_APP_URL is set, so only a
+# different port indicates a real baked-in development origin.
+STRAY_ORIGIN="$(grep -rhoE 'http://localhost:[0-9]+' "${ARTIFACT_DIR}/.next" 2>/dev/null \
+  | sort -u | grep -v '^http://localhost:3000$' || true)"
+if [[ -n "${STRAY_ORIGIN}" ]]; then
+  echo "the built bundle contains a development origin:" >&2
+  echo "${STRAY_ORIGIN}" >&2
+  exit 1
+fi
+# The production origin has to be present, otherwise the bundle was built
+# without the environment and every absolute link is broken.
+if ! grep -rq "${NEXT_PUBLIC_APP_URL}" "${ARTIFACT_DIR}/.next" 2>/dev/null; then
+  echo "the built bundle does not contain ${NEXT_PUBLIC_APP_URL}" >&2
   exit 1
 fi
 

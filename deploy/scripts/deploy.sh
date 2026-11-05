@@ -61,6 +61,18 @@ fi
 ln -sfn "${RELEASE_DIR}" /opt/oweline/current
 install -d -m 0755 /etc/systemd/system/oweline-web.service.d
 printf '[Service]\nEnvironment=APP_VERSION=%s\n' "${SHA}" > /etc/systemd/system/oweline-web.service.d/version.conf
+# systemd applies EnvironmentFile after Environment=, so a stale APP_VERSION
+# in web.env would win over the drop-in and the health endpoint would keep
+# reporting the previous release. The file is updated in place so the
+# reported version always matches the running artifact.
+if [[ -f /etc/oweline/web.env ]]; then
+  if grep -q '^APP_VERSION=' /etc/oweline/web.env; then
+    sed -i "s|^APP_VERSION=.*$|APP_VERSION=${SHA}|" /etc/oweline/web.env
+  else
+    printf 'APP_VERSION=%s\n' "${SHA}" >> /etc/oweline/web.env
+  fi
+  chmod 0600 /etc/oweline/web.env
+fi
 systemctl daemon-reload
 systemctl start oweline-web
 
