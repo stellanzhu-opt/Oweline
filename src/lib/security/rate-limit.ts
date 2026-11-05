@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { hashIdentifier } from "@/lib/crypto";
+import { rowsOf } from "@/lib/db-result";
 
 export interface RateLimitPolicy {
   limit: number;
@@ -78,7 +79,7 @@ export async function consumeRateLimit(
         end
       returning "count", "reset_at"
     `);
-    const row = result.rows?.[0] as { count: number; reset_at: string | Date } | undefined;
+    const row = rowsOf<{ count: number; reset_at: string | Date }>(result)[0];
     if (!row) throw new Error("Rate limit insert returned no row");
     const count = Number(row.count);
     const bucketReset = new Date(row.reset_at).getTime();

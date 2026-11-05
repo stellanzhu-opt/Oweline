@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { emailBudgetRecipients, emailSendingBudgets, emailSendingGrants } from "@/db/schema";
 import { proratedMonthlyIncrement } from "@/lib/billing/proration";
 import { normalizeEmail } from "@/lib/security/identity";
+import { rowsOf } from "@/lib/db-result";
 
 export interface SendingBudgetLimits {
   monthly: number;
@@ -70,7 +71,7 @@ export async function reserveSendingBudget(input: {
       where org_id = ${input.orgId}
       for update
     `);
-    const row = locked.rows[0] as {
+    const row = rowsOf(locked)[0] as {
       monthly_period: string;
       monthly_used: number;
       daily_period: string;
@@ -261,7 +262,7 @@ export async function grantSendingBudget(input: {
       where org_id = ${input.orgId}
       for update
     `);
-    const row = locked.rows[0] as {
+    const row = rowsOf(locked)[0] as {
       monthly_period: string;
       daily_period: string;
       granted_monthly: number | null;

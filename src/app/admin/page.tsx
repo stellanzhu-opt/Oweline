@@ -8,6 +8,7 @@ import { buildFunnel } from "@/lib/admin/funnel";
 import { getUserTier, trialDaysLeft } from "@/lib/plans/plan";
 import { TrendChart, CountryPie, SourceBars, type DailyPoint, type SlicePoint } from "@/components/admin/charts";
 import { getLang } from "@/i18n";
+import { rowsOf } from "@/lib/db-result";
 import { releaseSendingSuspensionAction, resolveUnknownDeliveryAction } from "./actions";
 
 const PAGE_SIZE = 20;
@@ -54,7 +55,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     left join s on s.d = days.d
     order by days.d
   `);
-  const trend: DailyPoint[] = (trendRows.rows as Array<{ date: string; visits: number; signups: number }>).map((r) => ({
+  const trend: DailyPoint[] = rowsOf<{ date: string; visits: number; signups: number }>(trendRows).map((r) => ({
     date: String(r.date), visits: Number(r.visits), signups: Number(r.signups),
   }));
 
