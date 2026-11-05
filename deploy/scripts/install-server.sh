@@ -56,7 +56,11 @@ if ! command -v ossutil >/dev/null 2>&1; then
     echo "${OSSUTIL_ZIP_SHA256}  ossutil-v${OSSUTIL_VERSION}-linux-amd64.zip" | sha256sum -c -
     unzip -q "ossutil-v${OSSUTIL_VERSION}-linux-amd64.zip"
   )
-  install -m 0755 "${tmpdir}/ossutil" /usr/local/bin/ossutil
+  # The archive contains a versioned directory, so the binary is located
+  # instead of being assumed at the archive root.
+  OSSUTIL_BIN="$(find "${tmpdir}" -type f -name ossutil | head -n 1)"
+  [[ -n "${OSSUTIL_BIN}" ]] || { echo "ossutil binary not found in the archive" >&2; exit 1; }
+  install -m 0755 "${OSSUTIL_BIN}" /usr/local/bin/ossutil
 fi
 
 # Pinned migration CLI. The web artifact never builds Next.js on this host.
