@@ -14,7 +14,7 @@ export const HOME_COPY = {
       primary: "Run a free health check",
       secondary: "See how it works",
       proof: "Read-only Stripe access · No card required · Live in 5 minutes",
-      note: "Demo data · No external account required",
+      note: "Read-only Stripe access · No card required",
     },
     trust: {
       label: "Works with the finance stack your team already uses",
@@ -44,7 +44,7 @@ export const HOME_COPY = {
     demo: {
       eyebrow: "Product tour",
       title: "See the recovery workflow, not a screenshot",
-      description: "Switch scenarios below — triage a decline, preview a cadence, approve a follow-up. This window uses local demo data and mirrors the real product flow.",
+      description: "Switch scenarios below — triage a decline, preview a cadence, approve a follow-up. This interactive preview mirrors the real product flow.",
       tabs: ["Triage", "Cadence", "Approval"],
       tabNotes: [
         "Classify the decline before writing the email.",
@@ -118,7 +118,7 @@ export const HOME_COPY = {
         { q: "What Stripe permissions do you need?", a: "Read-only access to invoices, customers and payment failures through Stripe Connect. Oweline does not move funds or change invoices." },
         { q: "Does it replace Stripe's retry logic?", a: "No. It works alongside Stripe. We show which payments Stripe recovered automatically and which required your team's follow-up." },
         { q: "Which channels are supported?", a: "Email is the customer channel. Telegram and Slack provide internal alerts, with Slack available on Growth and above. WhatsApp remains on the roadmap." },
-        { q: "Can I try it without a Stripe account?", a: "Yes. The local build includes a complete demo organization and the public health check can run on demo data without signup." },
+        { q: "Can I try it without a Stripe account?", a: "Yes. The public health check runs on a sample dataset without signup, and a demo workspace is available for exploring the full workflow." },
         { q: "How is multi-client data separated?", a: "Every query and action is scoped to the signed-in organization. A user cannot read or mutate another organization's invoices, rules or outbox." },
       ] as Faq[],
     },
@@ -127,7 +127,7 @@ export const HOME_COPY = {
       description: "Run a free receivables health check, or open the demo and test the recovery workflow end to end.",
       primary: "Run free health check",
       secondary: "Open dashboard",
-      note: "No card required · Demo data available · English and 简体中文",
+      note: "No card required · Start with the free health check · English and 简体中文",
     },
   },
   zh: {
@@ -239,7 +239,7 @@ export const HOME_COPY = {
         { q: "需要哪些 Stripe 权限？", a: "通过 Stripe Connect 只读访问发票、客户和失败付款数据。Oweline 不移动资金，也不修改发票。" },
         { q: "它会替代 Stripe 的重试逻辑吗？", a: "不会。它与 Stripe 协同工作，并明确展示哪些付款由 Stripe 自动追回，哪些来自团队跟进。" },
         { q: "目前支持哪些通道？", a: "客户通道为邮件；内部提醒支持 Telegram 与 Slack，其中 Slack 面向 Growth 及以上套餐。WhatsApp 仍处于路线图阶段。" },
-        { q: "没有 Stripe 账号可以体验吗？", a: "可以。本地版本包含完整演示组织和数据，公开健康检查也可以在无需注册的情况下运行演示数据。" },
+        { q: "没有 Stripe 账号可以体验吗？", a: "可以。公开健康检查无需注册即可基于示例数据运行，你也可以打开演示工作区体验完整流程。" },
         { q: "多客户数据如何隔离？", a: "每个查询和操作都限定在当前登录组织。用户无法读取或修改其他组织的发票、规则或发件箱。" },
       ] as Faq[],
     },

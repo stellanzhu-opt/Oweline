@@ -85,28 +85,48 @@ jobs:
           OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: |
+          set -euo pipefail
           ARTIFACT="dist/oweline-web-${GITHUB_SHA}.tar.gz"
           ARTIFACT_SHA="dist/oweline-web-${GITHUB_SHA}.tar.gz.sha256"
-          ossutil cp "${ARTIFACT}" "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" \
-            -f -e "${OSS_ENDPOINT}" -i "${OSS_ACCESS_KEY_ID}" -k "${OSS_ACCESS_KEY_SECRET}"
-          ossutil cp "${ARTIFACT_SHA}" "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" \
-            -f -e "${OSS_ENDPOINT}" -i "${OSS_ACCESS_KEY_ID}" -k "${OSS_ACCESS_KEY_SECRET}"
-          SIGNED_URL="$(ossutil sign \
+          # Credentials live in a 0600 config file instead of argv so they never
+          # appear in process listings or a step summary.
+          OSS_CONFIG="${RUNNER_TEMP}/ossutilconfig"
+          umask 077
+          {
+            echo "[Credentials]"
+            echo "language=EN"
+            echo "endpoint=oss-us-east-1.aliyuncs.com"
+            echo "accessKeyID=${OSS_ACCESS_KEY_ID}"
+            echo "accessKeySecret=${OSS_ACCESS_KEY_SECRET}"
+          } > "${OSS_CONFIG}"
+          chmod 600 "${OSS_CONFIG}"
+          trap 'rm -f "${OSS_CONFIG}"' EXIT
+          ossutil -c "${OSS_CONFIG}" cp "${ARTIFACT}" \
+            "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" -f
+          ossutil -c "${OSS_CONFIG}" cp "${ARTIFACT_SHA}" \
+            "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/" -f
+          SIGNED_URL="$(ossutil -c "${OSS_CONFIG}" sign \
             "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/oweline-web-${GITHUB_SHA}.tar.gz" \
             --timeout 3600 -e "${OSS_INTERNAL_ENDPOINT}" \
-            -i "${OSS_ACCESS_KEY_ID}" -k "${OSS_ACCESS_KEY_SECRET}" \
             | grep -Eo 'https?://[^ ]+' | tail -n 1)"
           case "${SIGNED_URL}" in
             http://*|https://*) ;;
             *) echo "ossutil sign did not return a URL" >&2; exit 1 ;;
           esac
-          echo "SIGNED_URL=${SIGNED_URL}" >> "${GITHUB_ENV}"
+          # A signed URL is a short-lived credential. Mask it and hand it to the
+          # next step through a 0600 file instead of the job-wide environment.
+          echo "::add-mask::${SIGNED_URL}"
+          printf '%s' "${SIGNED_URL}" > "${RUNNER_TEMP}/signed-url.txt"
+          chmod 600 "${RUNNER_TEMP}/signed-url.txt"
           echo "ARTIFACT_SHA256=$(cut -d' ' -f1 "${ARTIFACT_SHA}")" >> "${GITHUB_ENV}"
       - name: Deploy from the OSS internal endpoint
         env:
           ECS_HOST: ${{ secrets.ECS_HOST }}
           ECS_USER: ${{ secrets.ECS_USER }}
         run: |
+          set -euo pipefail
+          SIGNED_URL="$(cat "${RUNNER_TEMP}/signed-url.txt")"
           # The server accepts only the forced deploy command for this key.
           ssh "$ECS_USER@$ECS_HOST" \
             "sudo /opt/oweline/bin/deploy.sh '${SIGNED_URL}' '${GITHUB_SHA}' '${ARTIFACT_SHA256}'"
+          rm -f "${RUNNER_TEMP}/signed-url.txt"

@@ -7,7 +7,7 @@
 
 | 维度 | 本地审核 | 生产 |
 | --- | --- | --- |
-| 数据库 | 内嵌 PGlite（`.pgdata`），自动建表并灌入演示数据 | `DATABASE_URL` 指向托管 Postgres（Neon 等），只跑迁移、不灌种子 |
+| 数据库 | 内嵌 PGlite（`.pgdata`），自动建表并灌入演示数据 | `DATABASE_URL` 指向同机 PostgreSQL 16（`127.0.0.1:5432`），只跑迁移、不灌种子 |
 | 收款 | 本地 mock 订阅按钮 | Creem（Merchant of Record） |
 | 客户 Stripe 连接 | 模拟连接按钮 | BYO-Key：客户自建只读受限密钥 + 自有 webhook |
 | 邮件 | 催收邮件写 outbox；认证邮件默认写本地预览 | 催收与认证邮件均使用 Resend live |
@@ -59,7 +59,7 @@ NODE_ENV=development
 
 | 变量 | 必需场景 | 说明 |
 | --- | --- | --- |
-| `DATABASE_URL` | 生产必需 | Postgres 连接串；存在时使用 `postgres-js`（`prepare:false`，适配 Neon 连接池），否则回落 PGlite。当前部署形态为同机自建 PostgreSQL：`postgres://oweline:<pwd>@127.0.0.1:5432/oweline?sslmode=disable` |
+| `DATABASE_URL` | 生产必需 | Postgres 连接串；存在时使用 `postgres-js`（`prepare:false`，适配池化部署），否则回落 PGlite（生产环境禁止回落）。当前部署形态为同机自建 PostgreSQL：`postgres://oweline:<pwd>@127.0.0.1:5432/oweline?sslmode=disable` |
 | `DB_POOL_MAX` | 生产可选，默认 `10` | 连接池上限。每个池连接对应一个独立的 PostgreSQL backend；与 PostgreSQL 同机运行（2GiB）时必须显式设为 `5` |
 | `PGPASSWORD` | 生产必需（当 `DATABASE_URL` 不含密码时） | 数据库密码。刻意不放进 `DATABASE_URL`，避免密码出现在命令行、日志或进程列表中；运行时会注入连接串 |
 | `CREEM_EVENT_STALE_MS` | 生产可选，默认 `600000` | 崩溃投递的死标记回收窗口（毫秒）。超过该窗口的未处理 Creem 标记会被回收并重新处理，避免事件被永久卡住 |
@@ -233,5 +233,5 @@ pnpm check:auth-env
 
 1. Creem 账户：API key、Starter/Growth 产品 ID、webhook secret；
 2. Resend：API key、已验证发件域、webhook secret；
-3. 托管 Postgres（Neon 等）连接串；
+3. 同机自建 PostgreSQL 16 连接串；
 4. 至少一个真实 Stripe 商户作为设计伙伴，提供 `rk_...` 测试密钥完成端到端联调。

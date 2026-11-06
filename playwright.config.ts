@@ -21,7 +21,7 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    colorScheme: "light",
+    colorScheme: "dark",
   },
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
@@ -47,12 +47,25 @@ export default defineConfig({
         timeout: 180_000,
         env: {
           NEXT_PUBLIC_APP_URL: BASE_URL,
+          // CI has no .env.local, so Auth.js and the crypto helpers need fixed
+          // test-only values. These are literals in the repository and are
+          // never used outside the mock-mode Playwright server.
+          AUTH_SECRET: "e2e-only-auth-secret-not-for-production",
+          ENCRYPTION_KEY: "e2e-only-encryption-key-not-for-production",
+          AUTH_TRUST_HOST: "true",
           // Never send real authentication mail from the automated suite,
           // even if the developer's .env.local contains live Resend keys.
           AUTH_MAIL_MODE: "mock",
           // Repeated demo logins would otherwise trip the production-shaped
           // limiter mid-suite. Ignored when NODE_ENV=production.
           E2E_DISABLE_RATE_LIMIT: "1",
+          // Self-serve lifecycle changes default to "off" in production until
+          // Creem contract verification completes. The mock-mode suite has no
+          // real provider behind it, so enable the flags to keep the upgrade,
+          // downgrade and cycle-change UI under test.
+          BILLING_SELF_SERVE_UPGRADE: "on",
+          BILLING_SELF_SERVE_DOWNGRADE: "on",
+          BILLING_SELF_SERVE_CYCLE_CHANGE: "on",
         },
       },
 });

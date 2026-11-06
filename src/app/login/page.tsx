@@ -11,6 +11,7 @@ import { shouldRequireLoginTurnstile } from "@/lib/security/login-risk";
 import { TurnstileWidget } from "@/components/turnstile-widget";
 import { GoogleOAuthButton } from "@/components/google-oauth-button";
 import { isGoogleOAuthConfigured } from "@/lib/security/google-oauth";
+import { getReadyDb } from "@/db";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const lang = await getLang();
   const t = createT(lang);
   const demoEnabled = isDemoLoginAllowed();
+  // The login risk scan reads security_events directly, so the embedded
+  // database must exist before the first query runs.
+  await getReadyDb();
   const identity = await getRequestIdentity();
   const needsTurnstile = await shouldRequireLoginTurnstile({ ipHash: identity.ipHash });
   const googleEnabled = isGoogleOAuthConfigured();

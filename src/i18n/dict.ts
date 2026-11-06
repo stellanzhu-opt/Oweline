@@ -29,7 +29,7 @@ export const en = {
   "landing.f3t": "Cash-flow view",
   "landing.f3d":
     "Outstanding totals, aging buckets (0–30 / 31–60 / 61+), and recovered money split between Stripe automation and your follow-up.",
-  "landing.footer": "Oweline — local review build · Stripe mode: demo data",
+  "landing.footer": "Oweline — Charge recovery for Stripe",
 
   // ── login ──
   "login.title": "Sign in to Oweline",
@@ -723,7 +723,7 @@ export const zh: Record<DictKey, string> = {
   "landing.f2d": "按类别设置发送时机、语气和收件人。B2B 安全：敏感内容发出前必须经过人工审批。",
   "landing.f3t": "现金流视图",
   "landing.f3d": "待回款总额、账龄分布（0–30 / 31–60 / 61+ 天），以及 Stripe 自动挽回与人工跟进挽回的金额拆分。",
-  "landing.footer": "Oweline — 本地审核版 · Stripe 模式：演示数据",
+  "landing.footer": "Oweline — 为 Stripe 打造的智能回款系统",
 
   // ── login ──
   "login.title": "登录 Oweline",
