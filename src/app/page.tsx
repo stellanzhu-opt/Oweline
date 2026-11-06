@@ -296,12 +296,12 @@ function HeroRecoveryPreview({ lang, note }: { lang: "en" | "zh"; note: string }
     <div className="relative mx-auto max-w-[680px]">
       <div className="absolute -inset-4 -z-10 rounded-[2rem] bg-card/30 blur-xl" />
       <div className="overflow-hidden rounded-[1.6rem] border border-border bg-card shadow-[0_35px_90px_-32px_rgba(15,23,42,.42)]">
-        <div className="flex h-11 items-center gap-2 border-b border-border bg-muted/60 px-4">
+        <div className="flex h-11 min-w-0 items-center gap-2 border-b border-border bg-muted/60 px-3 sm:px-4">
           <span className="size-2.5 rounded-full bg-destructive/70" /><span className="size-2.5 rounded-full bg-warning/70" /><span className="size-2.5 rounded-full bg-success/70" />
-          <span className="ml-3 text-[11px] font-semibold">Oweline</span>
-          <span className="ml-auto rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">{note}</span>
+          <span className="ml-2 shrink-0 text-[11px] font-semibold sm:ml-3">Oweline</span>
+          <span className="ml-auto hidden max-w-[62%] truncate rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary sm:inline-block">{note}</span>
         </div>
-        <div className="grid grid-cols-[140px_1fr]">
+        <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr]">
           <div className="hidden bg-sidebar p-3 text-sidebar-foreground sm:block">
             <div className="mb-4 flex items-center gap-2"><Image src="/logo.png" alt="" width={28} height={28} className="size-7 rounded-lg bg-primary object-contain p-[9%]" /><span className="text-xs font-bold text-white">Oweline</span></div>
             {[
@@ -315,9 +315,9 @@ function HeroRecoveryPreview({ lang, note }: { lang: "en" | "zh"; note: string }
             })}
           </div>
           <div className="p-4 md:p-5">
-            <div className="flex items-center justify-between">
-              <div><p className="text-[9px] font-bold uppercase tracking-[0.16em] text-primary">RECOVERY</p><p className="mt-1 text-base font-bold">{lang === "zh" ? "待回款概览" : "Recovery overview"}</p></div>
-              <span className="flex items-center gap-1 rounded-full bg-success/10 px-2 py-1 text-[9px] font-semibold text-success"><CheckCircle2 className="size-2.5" />Synced</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[0.16em] text-primary">RECOVERY</p><p className="mt-1 truncate text-base font-bold">{lang === "zh" ? "待回款概览" : "Recovery overview"}</p></div>
+              <span className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-success/10 px-2 py-1 text-[9px] font-semibold text-success"><CheckCircle2 className="size-2.5" />Synced</span>
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2">
               {[
@@ -329,9 +329,9 @@ function HeroRecoveryPreview({ lang, note }: { lang: "en" | "zh"; note: string }
             <div className="mt-4 rounded-xl border border-border bg-background/35 p-3">
               <div className="mb-3 flex items-center justify-between"><p className="text-[10px] font-bold">{lang === "zh" ? "需要你关注" : "Needs your attention"}</p><span className="text-[9px] text-primary">{lang === "zh" ? "查看队列" : "View queue"} →</span></div>
               {rows.map((row, index) => (
-                <div key={row.customer} className="grid grid-cols-[1.4fr_.7fr_1fr_auto] items-center gap-2 border-t border-border/60 py-2 text-[9px] first:border-0">
-                  <span className="font-semibold">{row.customer}</span><span className="tabular-nums">{row.amount}</span><span className="text-muted-foreground">{row.reason}</span>
-                  <span className={cn("rounded-full px-1.5 py-0.5 text-[8px] font-semibold", index === 2 ? "bg-destructive/10 text-destructive" : index === 1 ? "bg-info/10 text-info" : "bg-warning/10 text-warning")}>{row.status}</span>
+                <div key={row.customer} className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-0.5 border-t border-border/60 py-2 text-[9px] first:border-0 sm:grid-cols-[1.4fr_.7fr_1fr_auto] sm:gap-2">
+                  <span className="min-w-0 truncate font-semibold">{row.customer}</span><span className="tabular-nums">{row.amount}</span><span className="min-w-0 truncate text-muted-foreground">{row.reason}</span>
+                  <span className={cn("justify-self-end whitespace-nowrap rounded-full px-1.5 py-0.5 text-[8px] font-semibold", index === 2 ? "bg-destructive/10 text-destructive" : index === 1 ? "bg-info/10 text-info" : "bg-warning/10 text-warning")}>{row.status}</span>
                 </div>
               ))}
             </div>
