@@ -10,7 +10,7 @@
 Cloudflare (DNS/CDN/WAF)
         │ HTTPS + Origin Certificate
         ▼
-Nginx 127.0.0.1:443
+Nginx 公网 443（Cloudflare Origin 证书，Cloudflare 代理回源）
         │ proxy_pass
         ▼
 Next.js Web 127.0.0.1:3000 (systemd)
@@ -86,7 +86,7 @@ OSS：
 | `deploy/scripts/backup-crypto.mjs` | AES-256-GCM 认证加密与 manifest |
 | `deploy/scripts/verify-migrations.sh` | 在真实 PG16 临时库上验证全部迁移 |
 | `deploy/scripts/apply-creem-dedupe-index.sh` | 真实付款前的 Creem 事件去重约束 |
-| `deploy/postgres/proposed/0019_creem_provider_events_dedupe.sql` | 待批准的迁移 SQL |
+| `deploy/postgres/proposed/0019_creem_provider_events_dedupe.sql` | 指针文件；实际迁移已登记在 `drizzle/0019_*`，由 `drizzle-kit migrate` 应用 |
 | `deploy/systemd/oweline-db-backup.{service,timer}` | 每日备份调度 |
 | `deploy/env/backup.env.example` | 备份环境变量模板（不含密钥） |
 
@@ -308,7 +308,7 @@ sudo /opt/oweline/bin/smoke-test.sh
 Cloudflare (DNS/CDN/WAF)
         │ HTTPS + Origin Certificate
         ▼
-Nginx 127.0.0.1:443 (Alibaba Cloud Linux 3)
+Nginx 公网 443 (Alibaba Cloud Linux 3，Cloudflare Origin 证书)
         │ proxy_pass
         ▼
 Next.js Web 127.0.0.1:3000 (systemd) ──┐
@@ -409,7 +409,7 @@ from pg_stat_database where datname = current_database();
 因此新增了两个必须执行的验收脚本：
 
 ```bash
-# 在真实 PostgreSQL 16 上跑完 19 个迁移，并断言表、枚举与迁移计数
+# 在真实 PostgreSQL 16 上跑完 20 个迁移，并断言表、枚举与迁移计数
 sudo /opt/oweline/bin/verify-migrations.sh --release-dir /opt/oweline/current
 # 通过：applied == 文件数；users/orgs/plans_billing/provider_events/... 全部存在；
 #       dunning_status 枚举包含 pending/approved/sending/sent/partially_sent/paused/failed/cancelled/skipped；
@@ -570,12 +570,11 @@ sudo /opt/oweline/bin/smoke-test.sh
 
 同时修复了一个会造成事件永久卡死的缺陷：标记行写入成功但业务事务前进程崩溃时，重试会因为「存在未处理的标记」而永远返回 `processing`。现在超过 `CREEM_EVENT_STALE_MS`（默认 10 分钟）的死标记会被回收并重新处理。
 
-**迁移**（尚未执行，需要你批准）：
+**迁移**（已登记进 `drizzle/`，尚未在真实 PostgreSQL 16 上执行）：
 
-- SQL 已准备在 `deploy/postgres/proposed/0019_creem_provider_events_dedupe.sql`（尚未放入 `drizzle/`，因为改动数据库结构需要显式批准）。
-- 落地方式二选一：
-  - 随版本迁移：在 `drizzle/` 增加 `0019_*.sql`，由 `drizzle-kit migrate` 一次事务内应用。注意 drizzle 会把所有迁移放进同一事务，**不能**在该文件里用 `CREATE INDEX CONCURRENTLY`；上线前表很小，且 `deploy.sh` 会先停 Web/Worker，普通 `CREATE UNIQUE INDEX` 可接受。
-  - 带外应用：执行 `sudo /opt/oweline/bin/apply-creem-dedupe-index.sh`。脚本先检查重复，**发现重复就中止并打印出来，不删除任何数据**，确认后才建索引。
+- 迁移已登记在 `drizzle/0019_creem_provider_events_dedupe.sql` 与 `drizzle/meta/_journal.json`（idx 19），由 `drizzle-kit migrate` 自动应用。`deploy/postgres/proposed/0019_*.sql` 只是指针文件，**不在单实例部署路径中执行**。
+- 迁移用普通 `CREATE UNIQUE INDEX`：drizzle 把所有迁移放进同一事务，**不能**用 `CREATE INDEX CONCURRENTLY`；`deploy.sh` 会先停 Web/Worker，上线前表很小，因此可接受。DO 块发现重复会 `RAISE EXCEPTION`，**不删除任何数据**。
+- 多实例部署前如需在线建索引，可改用 `apply-creem-dedupe-index.sh` 带外执行；单实例不需要。
 - 索引定义：`create unique index provider_events_creem_event_uq on provider_events (provider, provider_event_id) where provider = 'creem';`
 
 **事件重放验收（全部通过后才允许开启真实收款）**：
@@ -595,7 +594,7 @@ sudo /opt/oweline/bin/smoke-test.sh
 2. PostgreSQL 在 3–5 个 backend 时的实际内存与 `pg_wal` 实际大小。
 3. 2 vCPU 上 Node 与 PostgreSQL 竞争 CPU 时的 p95 延迟（未做 20–50 并发、5 分钟压测）。
 4. `pg_dump` 在真实数据量下的耗时与对线上查询的影响。
-5. 19 个迁移在真实 PostgreSQL 16 上的执行结果（`verify-migrations.sh` 尚未执行）。
+5. 20 个迁移在真实 PostgreSQL 16 上的执行结果（`verify-migrations.sh` 尚未执行）。
 6. PGDG `pgdg-16` 在 Alibaba Cloud Linux 3 上的依赖完整性。
 7. 单机故障后的实际恢复时长（下载 + 解密 + 隔离恢复的完整耗时）。
 8. 1 Mbps 带宽下的 HTML 首字节时间与 Cloudflare 缓存命中率。
