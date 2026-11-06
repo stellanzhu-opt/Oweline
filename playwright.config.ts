@@ -47,6 +47,12 @@ export default defineConfig({
         timeout: 180_000,
         env: {
           NEXT_PUBLIC_APP_URL: BASE_URL,
+          // CI has no .env.local, so Auth.js and the crypto helpers need fixed
+          // test-only values. These are literals in the repository and are
+          // never used outside the mock-mode Playwright server.
+          AUTH_SECRET: "e2e-only-auth-secret-not-for-production",
+          ENCRYPTION_KEY: "e2e-only-encryption-key-not-for-production",
+          AUTH_TRUST_HOST: "true",
           // Never send real authentication mail from the automated suite,
           // even if the developer's .env.local contains live Resend keys.
           AUTH_MAIL_MODE: "mock",
