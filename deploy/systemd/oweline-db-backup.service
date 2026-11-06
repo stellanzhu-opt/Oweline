@@ -3,6 +3,7 @@ Description=Oweline encrypted PostgreSQL backup to OSS
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service
+OnFailure=oweline-db-backup-alert@%i.service
 
 [Service]
 Type=oneshot
@@ -15,9 +16,11 @@ TimeoutStartSec=1800
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectHome=true
+# ossutil reads /root/.ossutilconfig; ProtectHome=true hides it and the upload
+# fails with "accessKeyID and ecsUrl are both empty". Keep the home tree
+# readable but never writable for this unit.
+ProtectHome=read-only
 ReadWritePaths=/var/lib/oweline
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=oweline-db-backup
-OnFailure=oweline-db-backup-alert@%i.service
