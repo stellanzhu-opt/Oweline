@@ -66,8 +66,13 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           # The server host key is pinned. ssh-keyscan would trust whatever
           # answers first, so the known fingerprint is written instead.
-          printf '%s\n' "[$ECS_HOST]:22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBt2UwLwDYRKQNOPCqZJdIP6vW4qx4EyYoS731ws1yxH" \
-            > ~/.ssh/known_hosts
+          # OpenSSH looks up the bare hostname for the default port, and the
+          # bracketed form for an explicit one; pin both so either lookup path
+          # matches. The key is ED25519 SHA256:sclo3pgxuqkRoVwux/LoE9WAXsu01cfP1WgR43xIUtI.
+          {
+            printf '%s\n' "$ECS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBt2UwLwDYRKQNOPCqZJdIP6vW4qx4EyYoS731ws1yxH"
+            printf '%s\n' "[$ECS_HOST]:22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBt2UwLwDYRKQNOPCqZJdIP6vW4qx4EyYoS731ws1yxH"
+          } > ~/.ssh/known_hosts
           ssh-keygen -lf ~/.ssh/known_hosts
       - name: Install ossutil
         run: |
