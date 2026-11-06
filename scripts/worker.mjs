@@ -99,6 +99,10 @@ async function main() {
         // failure and must surface in the journal.
         if (!stopping) throw error;
       }
+      // The health timer allows five minutes of staleness, but scheduled tasks
+      // are hourly. Refresh the heartbeat on every wait slice so an idle worker
+      // is not reported as stale between runs.
+      recordHeartbeat();
     }
     if (stopping) break;
     await callTask(next.task);
