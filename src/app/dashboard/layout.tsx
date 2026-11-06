@@ -3,7 +3,7 @@ import { BrandMark } from "@/components/brand-logo";
 import Link from "next/link";
 import { signOutAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
-import { db } from "@/db";
+import { db, getReadyDb } from "@/db";
 import { orgs, plansBilling, stripeConnections } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getUserTier, trialDaysLeft } from "@/lib/plans/plan";
@@ -28,6 +28,7 @@ const NAV_ACCOUNT: [string, DictKey, React.ReactNode][] = [
 ];
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  await getReadyDb();
   const current = await requireLegalAcceptance();
   const session = { user: current.user };
   const mode = getStripeMode();

@@ -21,7 +21,7 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    colorScheme: "light",
+    colorScheme: "dark",
   },
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
@@ -53,6 +53,13 @@ export default defineConfig({
           // Repeated demo logins would otherwise trip the production-shaped
           // limiter mid-suite. Ignored when NODE_ENV=production.
           E2E_DISABLE_RATE_LIMIT: "1",
+          // Self-serve lifecycle changes default to "off" in production until
+          // Creem contract verification completes. The mock-mode suite has no
+          // real provider behind it, so enable the flags to keep the upgrade,
+          // downgrade and cycle-change UI under test.
+          BILLING_SELF_SERVE_UPGRADE: "on",
+          BILLING_SELF_SERVE_DOWNGRADE: "on",
+          BILLING_SELF_SERVE_CYCLE_CHANGE: "on",
         },
       },
 });

@@ -20,7 +20,17 @@ const globalForDb = globalThis as unknown as { __chargetDb?: ChargetDb };
 export function databaseMode(
   env: Record<string, string | undefined> = process.env,
 ): "pglite" | "postgres" {
-  return env.DATABASE_URL?.trim() ? "postgres" : "pglite";
+  const hasUrl = Boolean(env.DATABASE_URL?.trim());
+  // Production must never fall back to the embedded database: it would boot
+  // with an empty local store instead of the real PostgreSQL data. The build
+  // phase is exempt because `next build` runs with NODE_ENV=production and no
+  // database, and the instrumentation guard already covers server boot.
+  if (!hasUrl && env.NODE_ENV === "production" && env.NEXT_PHASE !== "phase-production-build") {
+    throw new Error(
+      "DATABASE_URL is required in production; refusing to fall back to the embedded PGlite database.",
+    );
+  }
+  return hasUrl ? "postgres" : "pglite";
 }
 
 /**

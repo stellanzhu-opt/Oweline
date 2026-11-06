@@ -85,12 +85,31 @@ test.describe("demo workspace", () => {
   });
 });
 
-test.describe("light theme is immune to OS dark mode", () => {
-  test("login background stays light under prefers-color-scheme: dark", async ({ page }) => {
-    await page.emulateMedia({ colorScheme: "dark" });
+test.describe("default theme", () => {
+  test("login renders dark by default regardless of the OS color scheme", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/login");
-    const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    const rgb = bg.match(/\d+/g)?.map(Number) ?? [];
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    const rgb = await page.evaluate(() =>
+      getComputedStyle(document.body).backgroundColor.match(/\d+/g)?.map(Number) ?? [],
+    );
+    expect(rgb.length).toBeGreaterThanOrEqual(3);
+    expect(rgb[0] + rgb[1] + rgb[2]).toBeLessThan(300);
+  });
+
+  test("explicit light selection stays light", async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem("cr-theme", "light");
+      } catch {
+        // Ignore storage failures; the assertion below will surface a regression.
+      }
+    });
+    await page.goto("/login");
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    const rgb = await page.evaluate(() =>
+      getComputedStyle(document.body).backgroundColor.match(/\d+/g)?.map(Number) ?? [],
+    );
     expect(rgb.length).toBeGreaterThanOrEqual(3);
     expect(rgb[0] + rgb[1] + rgb[2]).toBeGreaterThan(600);
   });

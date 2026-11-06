@@ -24,10 +24,8 @@ const REQUIRED_PRODUCTION_KEYS = [
   "CREEM_PRODUCT_GROWTH_QUARTER",
   "CREEM_PRODUCT_GROWTH_YEAR",
   "RESEND_API_KEY",
-  "RESEND_DOMAIN_API_KEY",
   "RESEND_MODE",
   "RESEND_FROM",
-  "RESEND_WEBHOOK_SECRET",
   "AUTH_FROM",
   "AUTH_RESEND_API_KEY",
   "TURNSTILE_SITE_KEY",
@@ -137,6 +135,24 @@ export function productionEnvIssues(
     const raw = env[key]?.trim().toLowerCase();
     if (raw && !["true", "false", "1", "0", "on", "off"].includes(raw)) {
       issues.push({ key, problem: "must be true/false/on/off when set" });
+    }
+  }
+
+  // Business sending needs a verified sending domain plus its webhook signing
+  // key. During the Creem review window BUSINESS_SEND_ENABLED stays off, so a
+  // deployment that only sends authentication mail must still be able to boot.
+  const businessSending = ["true", "1", "on"].includes(
+    (env.BUSINESS_SEND_ENABLED ?? "").trim().toLowerCase(),
+  );
+  if (businessSending) {
+    for (const key of [
+      "RESEND_DOMAIN_API_KEY",
+      "RESEND_DOMAIN_REGION",
+      "RESEND_WEBHOOK_SECRET",
+    ] as const) {
+      if (!env[key]?.trim()) {
+        issues.push({ key, problem: "is required when BUSINESS_SEND_ENABLED=true" });
+      }
     }
   }
 

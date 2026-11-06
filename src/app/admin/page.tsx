@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { db } from "@/db";
+import { db, getReadyDb } from "@/db";
 import {
   users, orgs, plansBilling, stripeConnections, siteVisits, emailOutbox,
 } from "@/db/schema";
@@ -15,6 +15,7 @@ const PAGE_SIZE = 20;
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const params = await searchParams;
+  await getReadyDb();
   const lang = await getLang();
   const zh = lang === "zh";
   const page = Math.max(1, Number(params.page ?? "1") || 1);

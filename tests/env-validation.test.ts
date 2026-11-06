@@ -57,10 +57,8 @@ describe("productionEnvIssues", () => {
       "CREEM_PRODUCT_GROWTH_QUARTER",
       "CREEM_PRODUCT_GROWTH_YEAR",
       "RESEND_API_KEY",
-      "RESEND_DOMAIN_API_KEY",
       "RESEND_MODE",
       "RESEND_FROM",
-      "RESEND_WEBHOOK_SECRET",
       "AUTH_FROM",
       "AUTH_RESEND_API_KEY",
       "TURNSTILE_SITE_KEY",
@@ -153,6 +151,24 @@ describe("productionEnvIssues", () => {
       SMTP_SEND_ENABLED: "false",
       BYO_ESP_ENABLED: "false",
     })).toEqual([]);
+  });
+
+  it("requires Resend domain credentials only when business sending is enabled", () => {
+    const env: Record<string, string> = { ...baseValidEnv };
+    delete env.RESEND_DOMAIN_API_KEY;
+    delete env.RESEND_WEBHOOK_SECRET;
+    delete env.RESEND_DOMAIN_REGION;
+
+    expect(productionEnvIssues({ ...env, BUSINESS_SEND_ENABLED: "false" })).toEqual([]);
+
+    const enabled = productionEnvIssues({ ...env, BUSINESS_SEND_ENABLED: "true" });
+    expect(enabled.map((issue) => issue.key)).toEqual(
+      expect.arrayContaining([
+        "RESEND_DOMAIN_API_KEY",
+        "RESEND_DOMAIN_REGION",
+        "RESEND_WEBHOOK_SECRET",
+      ]),
+    );
   });
 
   it("formats issues readably", () => {
