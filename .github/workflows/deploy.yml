@@ -78,7 +78,7 @@ jobs:
             | sha256sum -c -
           unzip -q "${RUNNER_TEMP}/ossutil.zip" -d "${RUNNER_TEMP}"
           echo "${RUNNER_TEMP}/ossutil-v1.7.19-linux-amd64" >> "${GITHUB_PATH}"
-          "${RUNNER_TEMP}/ossutil-v1.7.19-linux-amd64/ossutil" version
+          "${RUNNER_TEMP}/ossutil-v1.7.19-linux-amd64/ossutil" --version
       - name: Upload artifact to OSS
         env:
           OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
