@@ -183,7 +183,7 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
                 ))}
               </ul>
               {salesLed
-                ? <a href="mailto:sales@oweline.com?subject=Oweline%20Scale" className="mt-7 block"><Button className="w-full" variant="outline">{copy.values.contactSales}<ArrowRight /></Button></a>
+                ? <a href="mailto:support@oweline.com?subject=Oweline%20Scale" className="mt-7 block"><Button className="w-full" variant="outline">{copy.values.contactSales}<ArrowRight /></Button></a>
                 : <Link href={`/signup?plan=${tierId}&cycle=${cycle}`} className="mt-7 block"><Button className="w-full">{copy.trialCta}<ArrowRight /></Button></Link>}
               <p className="mt-3 text-center text-[10px] text-muted-foreground">{copy.cancel}</p>
             </Card>

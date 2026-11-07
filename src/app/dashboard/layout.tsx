@@ -109,7 +109,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <button className="inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-xs font-medium text-sidebar-muted transition-colors hover:text-destructive">{t("common.signOut")}<LogOut className="size-3" /></button>
           </form>
           <p className="mt-3 text-[11px] leading-relaxed text-sidebar-muted">
-            <a href="mailto:hello@oweline.com" className="font-medium text-sidebar-muted underline-offset-2 transition-colors hover:text-sidebar-foreground hover:underline">{lang === "zh" ? "联系我" : "Contact me"}</a>
+            <a href="mailto:support@oweline.com" className="font-medium text-sidebar-muted underline-offset-2 transition-colors hover:text-sidebar-foreground hover:underline">{lang === "zh" ? "联系我" : "Contact me"}</a>
             <span className="mx-1.5 text-sidebar-muted/60">·</span>
             {lang === "zh" ? "有问题或建议？欢迎邮件告诉我们" : "Questions or feedback? Drop us an email"}
           </p>

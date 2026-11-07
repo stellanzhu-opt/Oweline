@@ -670,7 +670,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                 {adminPlanProtected ? (
                   <Badge variant="success" className="w-fit">{lang === "zh" ? "管理员保护" : "Admin protected"}</Badge>
                 ) : salesLed ? (
-                  <a href="mailto:sales@oweline.com?subject=Oweline%20Scale" className="block">
+                  <a href="mailto:support@oweline.com?subject=Oweline%20Scale" className="block">
                     <Button type="button" className="w-full" variant="outline">{t("bl.contactSalesButton")}</Button>
                   </a>
                 ) : (

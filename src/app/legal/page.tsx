@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { SiteNav } from "@/components/site-nav";
@@ -6,6 +7,11 @@ import { Badge, Card } from "@/components/ui";
 import { getLang } from "@/i18n";
 import { LEGAL_DOCS, LEGAL_KINDS } from "@/content/legal";
 import { LEGAL_DOC_VERSION, LEGAL_SET_VERSION } from "@/lib/legal/version";
+
+export const metadata: Metadata = {
+  title: "Legal documents",
+  alternates: { canonical: "/legal", languages: { en: "/legal", "zh-CN": "/legal" } },
+};
 
 export default async function LegalOverviewPage() {
   const lang = await getLang();

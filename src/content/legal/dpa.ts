@@ -3,9 +3,9 @@ import type { LegalDoc } from "./types";
 export const DPA: Record<"en" | "zh", LegalDoc> = {
   en: {
     title: "Data Processing Agreement",
-    updated: "Last updated: 2026-11-02",
+    updated: "Last updated: 2026-11-07",
     intro:
-      'This Data Processing Agreement ("DPA") forms part of the agreement between you and Oweline, an independent software product operated by its developer, an independent operator based in China ("we", "us"). It governs our processing of personal data on your behalf when you use the Service, and it incorporates the annexes below. Contact: support@oweline.com.',
+      'This Data Processing Agreement ("DPA") forms part of the agreement between you and Oweline ("欧维灵"), a software product operated by YUANCHEN ZHU, an individual based in Harbin, Heilongjiang, China ("we", "us"). It governs our processing of personal data on your behalf when you use the Service, and it incorporates the annexes below. Contact: support@oweline.com.',
     sections: [
       {
         title: "Purpose and scope",
@@ -127,7 +127,7 @@ export const DPA: Record<"en" | "zh", LegalDoc> = {
       {
         title: "Annex D: transfer framework",
         clauses: [
-          "The operator is based in China. Primary production compute and database processing takes place in the United States (Virginia); sub-processors may process data in other jurisdictions.",
+          "The operator is an individual based in Harbin, Heilongjiang, China. Primary production compute and database processing takes place in the United States (Virginia); sub-processors may process data in other jurisdictions.",
           "Cross-border transfers rely on the Standard Contractual Clauses together with the UK International Data Transfer Addendum. These instruments have not been executed yet, and this annex does not claim that they have. Until each instrument takes effect, transfers are limited to the personal data listed in Annex B and to the providers listed in Annex C. This annex records the effective date of every instrument as it is executed.",
         ],
       },
@@ -135,9 +135,9 @@ export const DPA: Record<"en" | "zh", LegalDoc> = {
   },
   zh: {
     title: "数据处理协议",
-    updated: "最后更新：2026-11-02",
+    updated: "最后更新：2026-11-07",
     intro:
-      "本《数据处理协议》（下称「本协议」）是你与 Oweline 之间协议的组成部分。Oweline 是一款由其开发者、位于中国的独立运营者运营的独立软件产品（下称「我们」）。本协议约束我们在你使用本服务过程中代表你处理个人数据的行为，并包含下述附件。联系方式：support@oweline.com。",
+      "本《数据处理协议》（下称「本协议」）是你与 Oweline 之间协议的组成部分。Oweline（欧维灵）是由独立开发者朱元辰运营的软件产品，经营者所在地为中国黑龙江省哈尔滨市（下称「我们」）。本协议约束我们在你使用本服务过程中代表你处理个人数据的行为，并包含下述附件。联系方式：support@oweline.com。",
     sections: [
       {
         title: "目的与范围",
@@ -259,7 +259,7 @@ export const DPA: Record<"en" | "zh", LegalDoc> = {
       {
         title: "附件 D：传输框架",
         clauses: [
-          "运营者位于中国。主要生产计算与数据库处理位于美国（弗吉尼亚）；子处理者可能在其他司法辖区处理数据。",
+          "运营者为独立开发者朱元辰，经营者所在地为中国黑龙江省哈尔滨市。主要生产计算与数据库处理位于美国（弗吉尼亚）；子处理者可能在其他司法辖区处理数据。",
           "跨境传输依赖《标准合同条款》及英国《国际数据传输附录》。上述文书目前尚未签署，本附件亦不声称其已签署。在每份文书生效前，跨境传输仅限附件 B 所列个人数据与附件 C 所列服务商。本附件在每份文书实际签署后记录其生效日期。",
         ],
       },

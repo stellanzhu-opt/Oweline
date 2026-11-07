@@ -3,9 +3,9 @@ import type { LegalDoc } from "./types";
 export const REFUND: Record<"en" | "zh", LegalDoc> = {
   en: {
     title: "Refund and Cancellation Policy",
-    updated: "Last updated: 2026-11-02",
+    updated: "Last updated: 2026-11-07",
     intro:
-      'This Refund and Cancellation Policy ("Refund Policy") forms part of the agreement between you and Oweline, an independent software product operated by its developer, an independent operator based in China ("we", "us"). It explains when subscriptions can be refunded, how cancellation works and what happens to your data afterwards. Payments are processed by our merchant of record, Creem. Contact: support@oweline.com.',
+      'This Refund and Cancellation Policy ("Refund Policy") forms part of the agreement between you and Oweline ("欧维灵"), a software product operated by YUANCHEN ZHU, an individual based in Harbin, Heilongjiang, China ("we", "us"). It explains when subscriptions can be refunded, how cancellation works and what happens to your data afterwards. Payments are processed by our merchant of record, Creem. Contact: support@oweline.com.',
     sections: [
       {
         title: "Scope",
@@ -95,9 +95,9 @@ export const REFUND: Record<"en" | "zh", LegalDoc> = {
   },
   zh: {
     title: "退款与取消政策",
-    updated: "最后更新：2026-11-02",
+    updated: "最后更新：2026-11-07",
     intro:
-      "本《退款与取消政策》（下称「本政策」）是你与 Oweline 之间协议的组成部分。Oweline 是一款由其开发者、位于中国的独立运营者运营的独立软件产品（下称「我们」）。本政策说明订阅何时可以退款、取消如何运作，以及之后你的数据如何处理。款项由我们的记录商户 Creem 处理。联系方式：support@oweline.com。",
+      "本《退款与取消政策》（下称「本政策」）是你与 Oweline 之间协议的组成部分。Oweline（欧维灵）是由独立开发者朱元辰运营的软件产品，经营者所在地为中国黑龙江省哈尔滨市（下称「我们」）。本政策说明订阅何时可以退款、取消如何运作，以及之后你的数据如何处理。款项由我们的记录商户 Creem 处理。联系方式：support@oweline.com。",
     sections: [
       {
         title: "适用范围",

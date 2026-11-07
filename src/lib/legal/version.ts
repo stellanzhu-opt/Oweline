@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { userLegalAcceptances } from "@/db/schema";
+import { legalSets, userLegalAcceptances } from "@/db/schema";
 import { LEGAL_DOCS, LEGAL_KINDS } from "@/content/legal";
 
 export type LegalKind = (typeof LEGAL_KINDS)[number];
@@ -11,10 +11,10 @@ export type LegalKind = (typeof LEGAL_KINDS)[number];
  * computed from the live document text, so any edit to a legal file changes
  * the hash recorded with future acceptances without touching this module.
  */
-export const LEGAL_SET_VERSION = "2026-11-02-v1";
-export const LEGAL_DOC_VERSION = "2026-11-02";
+export const LEGAL_SET_VERSION = "2026-11-07-v1";
+export const LEGAL_DOC_VERSION = "2026-11-07";
 export const LEGAL_CHANGE_CLASS = "clarifying" as const;
-export const STATEMENT_VERSION = "2026-11-02";
+export const STATEMENT_VERSION = "2026-11-07";
 
 export function legalDocHashes(): Record<string, string> {
   const hashes: Record<string, string> = {};
@@ -51,6 +51,21 @@ export interface RecordLegalAcceptanceInput {
 }
 
 export async function recordLegalAcceptance(input: RecordLegalAcceptanceInput): Promise<void> {
+  // user_legal_acceptances.legal_set_version is a foreign key, so the set row
+  // must exist before the acceptance can be recorded. Kept here (rather than in
+  // a migration) so a future version bump cannot fail at signup time.
+  await db
+    .insert(legalSets)
+    .values({
+      version: LEGAL_SET_VERSION,
+      termsVersion: LEGAL_DOC_VERSION,
+      privacyVersion: LEGAL_DOC_VERSION,
+      dpaVersion: LEGAL_DOC_VERSION,
+      aupVersion: LEGAL_DOC_VERSION,
+      refundVersion: LEGAL_DOC_VERSION,
+      requiresReacceptance: false,
+    })
+    .onConflictDoNothing();
   await db
     .insert(userLegalAcceptances)
     .values({

@@ -31,7 +31,7 @@ export function SiteFooter({ lang }: { lang: Lang }) {
         ["/#how-it-works", copy.about],
         ["/#security", copy.security],
         ["/partners", copy.partners],
-        ["mailto:hello@oweline.com", copy.contact],
+        ["mailto:support@oweline.com", copy.contact],
       ],
     },
     {
