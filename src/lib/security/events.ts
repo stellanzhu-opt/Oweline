@@ -29,6 +29,7 @@ export type SecurityEventType =
   | "billing.subscription_change_requested"
   | "billing.subscription_change_scheduled"
   | "billing.subscription_change_canceled"
+  | "billing.subscription_cancel_scheduled"
   | "billing.subscription_change_failed"
   | "billing.external_provider_change"
   | "billing.upgrade_awaiting_payment"
