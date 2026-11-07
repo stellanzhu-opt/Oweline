@@ -58,7 +58,7 @@ export default async function PartnersPage() {
           <Badge variant="softPrimary"><Handshake className="size-3" />{copy.badge}</Badge>
           <h1 className="mt-5 max-w-3xl text-balance text-4xl font-bold tracking-[-0.035em] md:text-6xl">{copy.title}</h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-muted-foreground md:text-lg">{copy.description}</p>
-          <a href="mailto:hello@oweline.com?subject=Oweline%20partner%20program" className="mt-7 inline-block"><Button>{copy.apply}<ArrowUpRight /></Button></a>
+          <a href="mailto:support@oweline.com?subject=Oweline%20partner%20program" className="mt-7 inline-block"><Button>{copy.apply}<ArrowUpRight /></Button></a>
           <div className="mt-12 grid gap-5 lg:grid-cols-3">
             {copy.types.map((type, index) => { const Icon = PARTNER_ICONS[index]; return (
               <Card key={type.title} className="p-6"><span className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="size-5" /></span><h2 className="mt-5 text-lg font-bold">{type.title}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{type.description}</p><p className="mt-5 border-t border-border pt-4 text-xs font-semibold text-primary">{type.benefit}</p></Card>
@@ -66,7 +66,7 @@ export default async function PartnersPage() {
           </div>
           <div className="mt-16 grid gap-6 lg:grid-cols-2">
             <Card className="p-6 md:p-8"><BadgeDollarSign className="size-6 text-primary" /><h2 className="mt-5 text-2xl font-bold">{copy.benefitsTitle}</h2><ul className="mt-5 space-y-3">{copy.benefits.map((benefit) => <li key={benefit} className="flex items-start gap-2 text-sm leading-6 text-muted-foreground"><CheckCircle2 className="mt-1 size-4 shrink-0 text-success" />{benefit}</li>)}</ul><p className="mt-6 rounded-xl border border-warning/20 bg-warning/5 p-3 text-xs leading-5 text-muted-foreground">{copy.note}</p></Card>
-            <Card className="p-6 md:p-8"><h2 className="text-2xl font-bold">{copy.formTitle}</h2><p className="mt-3 text-sm leading-6 text-muted-foreground">{copy.formText}</p><div className="mt-6 grid grid-cols-2 gap-3">{copy.fields.map((field) => <div key={field} className="rounded-lg border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">{field}</div>)}</div><a href="mailto:hello@oweline.com?subject=Oweline%20partner%20application" className="mt-6 block"><Button className="w-full">{copy.apply}<ArrowUpRight /></Button></a></Card>
+            <Card className="p-6 md:p-8"><h2 className="text-2xl font-bold">{copy.formTitle}</h2><p className="mt-3 text-sm leading-6 text-muted-foreground">{copy.formText}</p><div className="mt-6 grid grid-cols-2 gap-3">{copy.fields.map((field) => <div key={field} className="rounded-lg border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">{field}</div>)}</div><a href="mailto:support@oweline.com?subject=Oweline%20partner%20application" className="mt-6 block"><Button className="w-full">{copy.apply}<ArrowUpRight /></Button></a></Card>
           </div>
         </section>
       </main>

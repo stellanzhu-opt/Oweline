@@ -217,7 +217,7 @@ export function PlanChangePanel({
                     : "Contract-led: volume, a named contact, security and data terms are agreed in a contract."}
                 </p>
               </div>
-              <a href="mailto:sales@oweline.com?subject=Oweline%20Scale">
+              <a href="mailto:support@oweline.com?subject=Oweline%20Scale">
                 <Button type="button" size="sm" variant="outline">
                   {zh ? "联系销售" : "Contact sales"}
                 </Button>

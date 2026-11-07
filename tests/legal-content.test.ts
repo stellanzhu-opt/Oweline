@@ -40,15 +40,17 @@ describe("legal documents", () => {
     it(`${kind}: has title, updated date and intro in both languages`, () => {
       for (const d of [doc.en, doc.zh]) {
         expect(d.title.length).toBeGreaterThan(0);
-        expect(d.updated).toContain("2026-11-02");
+        expect(d.updated).toContain("2026-11-07");
         expect(d.intro.length).toBeGreaterThan(20);
         expect(d.intro).toContain("support@oweline.com");
       }
     });
 
     it(`${kind}: states the operator identity in both languages`, () => {
-      expect(doc.en.intro).toMatch(/independent operator based in China/);
-      expect(doc.zh.intro).toMatch(/独立运营者/);
+      expect(doc.en.intro).toMatch(/YUANCHEN ZHU/);
+      expect(doc.en.intro).toMatch(/Harbin, Heilongjiang, China/);
+      expect(doc.zh.intro).toMatch(/朱元辰/);
+      expect(doc.zh.intro).toMatch(/中国黑龙江省哈尔滨市/);
     });
   }
 

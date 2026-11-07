@@ -49,7 +49,7 @@ export function UpgradeGate({
   }, [open]);
 
   const targetHref = requiredPlan === "Scale"
-    ? "mailto:sales@oweline.com?subject=Oweline%20Scale"
+    ? "mailto:support@oweline.com?subject=Oweline%20Scale"
     : "/dashboard/billing?cycle=quarter";
 
   return (

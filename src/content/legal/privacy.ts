@@ -3,14 +3,14 @@ import type { LegalDoc } from "./types";
 export const PRIVACY: Record<"en" | "zh", LegalDoc> = {
   en: {
     title: "Privacy Policy",
-    updated: "Last updated: 2026-11-02",
+    updated: "Last updated: 2026-11-07",
     intro:
-      'This Privacy Policy explains how Oweline, an independent software product operated by its developer, an independent operator based in China ("we", "us"), processes personal data when you use the Oweline web application and related services (the "Service"). It is an informational notice: it describes processing but does not by itself constitute consent, and it does not limit your statutory rights. Contact: support@oweline.com.',
+      'This Privacy Policy explains how Oweline ("欧维灵"), a software product operated by YUANCHEN ZHU, an individual based in Harbin, Heilongjiang, China ("we", "us"), processes personal data when you use the Oweline web application and related services (the "Service"). It is an informational notice: it describes processing but does not by itself constitute consent, and it does not limit your statutory rights. Contact: support@oweline.com.',
     sections: [
       {
         title: "Who we are and scope",
         clauses: [
-          "Oweline is operated by its developer, an independent operator based in China. You can reach us at support@oweline.com for any privacy question or request.",
+          "Oweline is operated by YUANCHEN ZHU, an individual based in Harbin, Heilongjiang, China. You can reach us at support@oweline.com for any privacy question or request.",
           "This policy covers the Service as a whole. Where the Service processes your customers' data at your direction, the Data Processing Agreement applies in addition and defines the respective roles.",
           "In case of conflict between language versions, the English version prevails.",
         ],
@@ -82,7 +82,7 @@ export const PRIVACY: Record<"en" | "zh", LegalDoc> = {
       {
         title: "International data transfers",
         clauses: [
-          "The operator is based in China. Our primary production compute and database region is the United States (Virginia); Cloudflare and the other service providers listed above may process or route data in other jurisdictions such as the United States or the European Union.",
+          "The operator is an individual based in Harbin, Heilongjiang, China. Our primary production compute and database region is the United States (Virginia); Cloudflare and the other service providers listed above may process or route data in other jurisdictions such as the United States or the European Union.",
           "Where the GDPR or the UK GDPR applies to a transfer, the transfer relies on the Standard Contractual Clauses and the UK International Data Transfer Addendum. Those instruments have not been executed yet. Until they are, we limit cross-border transfers to the personal data described in this policy and we do not route data to additional jurisdictions beyond the providers listed above. This section is updated when each instrument takes effect.",
           "Where PIPL applies, we provide the standard contractual measures it recognizes for cross-border provision. You may request details of the current arrangements at support@oweline.com.",
         ],
@@ -133,14 +133,14 @@ export const PRIVACY: Record<"en" | "zh", LegalDoc> = {
   },
   zh: {
     title: "隐私政策",
-    updated: "最后更新：2026-11-02",
+    updated: "最后更新：2026-11-07",
     intro:
-      "本《隐私政策》说明：当你使用 Oweline 网页应用及相关服务（下称「本服务」）时，Oweline——一款由其开发者、位于中国的独立运营者运营的独立软件产品（下称「我们」）——如何处理个人数据。本政策属于告知性文件：它描述处理活动，但其本身不构成同意，也不限制你的法定权利。联系方式：support@oweline.com。",
+      "本《隐私政策》说明：当你使用 Oweline 网页应用及相关服务（下称「本服务」）时，Oweline（欧维灵）——由独立开发者朱元辰运营、经营者所在地为中国黑龙江省哈尔滨市的软件产品（下称「我们」）——如何处理个人数据。本政策属于告知性文件：它描述处理活动，但其本身不构成同意，也不限制你的法定权利。联系方式：support@oweline.com。",
     sections: [
       {
         title: "我们是谁与适用范围",
         clauses: [
-          "Oweline 由其开发者——一位位于中国的独立运营者——运营。任何隐私问题或请求，均可通过 support@oweline.com 与我们联系。",
+          "Oweline（欧维灵）由独立开发者朱元辰运营，经营者所在地为中国黑龙江省哈尔滨市。任何隐私问题或请求，均可通过 support@oweline.com 与我们联系。",
           "本政策覆盖本服务整体。当本服务按你的指示处理你的客户数据时，《数据处理协议》一并适用，并界定双方的角色。",
           "各语言版本如有冲突，以英文版本为准。",
         ],
@@ -212,7 +212,7 @@ export const PRIVACY: Record<"en" | "zh", LegalDoc> = {
       {
         title: "国际数据传输",
         clauses: [
-          "运营者位于中国。我们的主要生产计算与数据库区域为美国（弗吉尼亚）；Cloudflare 及上文所列其他服务商可能在美国、欧盟或其他司法辖区处理或传输数据。",
+          "运营者为独立开发者朱元辰，经营者所在地为中国黑龙江省哈尔滨市。我们的主要生产计算与数据库区域为美国（弗吉尼亚）；Cloudflare 及上文所列其他服务商可能在美国、欧盟或其他司法辖区处理或传输数据。",
           "在 GDPR 或英国 GDPR 适用于某项传输时，该传输依《标准合同条款》及英国《国际数据传输附录》执行。上述文书目前尚未签署；在签署完成前，跨境传输仅限本政策所述的个人数据，且不会将数据路由至上文所列服务商之外的司法辖区。每份文书生效后本节随之更新。",
           "在 PIPL 适用时，我们按其认可的标准合同措施进行跨境提供。你可以通过 support@oweline.com 请求了解现行安排的细节。",
         ],

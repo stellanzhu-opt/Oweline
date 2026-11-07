@@ -3,14 +3,14 @@ import type { LegalDoc } from "./types";
 export const TERMS: Record<"en" | "zh", LegalDoc> = {
   en: {
     title: "Terms of Service",
-    updated: "Last updated: 2026-11-02",
+    updated: "Last updated: 2026-11-07",
     intro:
-      'These Terms of Service ("Terms") form a binding agreement between you and Oweline, an independent software product operated by its developer, an independent operator based in China ("Oweline", "we", "us", "our"). They govern your access to and use of the Oweline web application and related services (the "Service"). By creating an account or using the Service, you accept these Terms. Questions may be sent to support@oweline.com.',
+      'These Terms of Service ("Terms") form a binding agreement between you and Oweline ("欧维灵"), a software product operated by YUANCHEN ZHU, an individual based in Harbin, Heilongjiang, China ("Oweline", "we", "us", "our"). They govern your access to and use of the Oweline web application and related services (the "Service"). By creating an account or using the Service, you accept these Terms. Questions may be sent to support@oweline.com.',
     sections: [
       {
         title: "Agreement, parties and document hierarchy",
         clauses: [
-          "Oweline is operated by its developer, an independent operator based in China. References to “we”, “us” and “Oweline” in this document family mean that operator. You may contact us at support@oweline.com for any question about these Terms.",
+          "Oweline is operated by YUANCHEN ZHU, an individual based in Harbin, Heilongjiang, China. References to “we”, “us” and “Oweline” in this document family mean that individual. You may contact us at support@oweline.com for any question about these Terms.",
           "Your use of the Service is governed by this document family: these Terms, the Acceptable Use Policy, the Privacy Policy, the Data Processing Agreement and the Refund and Cancellation Policy. Where the documents overlap, the following order of precedence applies, always subject to mandatory law that cannot be waived: first, any data-transfer mechanism executed between you and us; second, the Data Processing Agreement; third, the Refund and Cancellation Policy; fourth, the Acceptable Use Policy; and fifth, these Terms.",
           "The Privacy Policy is an informational notice. It describes how personal data is processed, but it does not by itself constitute consent to any processing operation, and nothing in it may be read as limiting your statutory rights.",
           "If a provision of any document in this family conflicts with a rule of mandatory law that applies to you, that rule prevails to the extent of the conflict and the remainder of the provision remains in force.",
@@ -184,14 +184,14 @@ export const TERMS: Record<"en" | "zh", LegalDoc> = {
   },
   zh: {
     title: "服务条款",
-    updated: "最后更新：2026-11-02",
+    updated: "最后更新：2026-11-07",
     intro:
-      "本《服务条款》（下称「本条款」）是你与 Oweline 之间具有约束力的协议。Oweline 是一款独立软件产品，由其开发者——一位位于中国的独立运营者——运营（下称「Oweline」「我们」）。本条款适用于你对 Oweline 网页应用及相关服务（下称「本服务」）的访问与使用。创建账号或使用本服务，即表示你接受本条款。如有疑问，请联系 support@oweline.com。",
+      "本《服务条款》（下称「本条款」）是你与 Oweline 之间具有约束力的协议。Oweline（欧维灵）是一款由独立开发者朱元辰运营的软件产品，经营者所在地为中国黑龙江省哈尔滨市（下称「Oweline」「我们」）。本条款适用于你对 Oweline 网页应用及相关服务（下称「本服务」）的访问与使用。创建账号或使用本服务，即表示你接受本条款。如有疑问，请联系 support@oweline.com。",
     sections: [
       {
         title: "协议、主体与文件层级",
         clauses: [
-          "Oweline 由其开发者——一位位于中国的独立运营者——运营。本文件体系中所称「我们」「Oweline」即指该运营者。你就本条款的任何问题可通过 support@oweline.com 与我们联系。",
+          "Oweline（欧维灵）由独立开发者朱元辰运营，经营者所在地为中国黑龙江省哈尔滨市。本文件体系中所称「我们」「Oweline」即指该独立开发者。你就本条款的任何问题可通过 support@oweline.com 与我们联系。",
           "你对本服务的使用受本文件体系约束：本条款、《可接受使用政策》《隐私政策》《数据处理协议》及《退款与取消政策》。文件内容重叠时，按以下优先级适用，且始终受不可排除的强制性法律约束：第一，双方已签署生效的数据传输机制；第二，《数据处理协议》；第三，《退款与取消政策》；第四，《可接受使用政策》；第五，本条款。",
           "《隐私政策》属于告知性文件。它描述个人数据如何被处理，但其本身不构成对任何处理活动的同意，亦不得被解释为限制你的法定权利。",
           "本文件体系中任何条款与你适用的强制性法律规则冲突的，该法律规则在冲突范围内优先适用，该条款的其余部分继续有效。",

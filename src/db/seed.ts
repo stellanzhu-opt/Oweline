@@ -38,7 +38,7 @@ async function prepare(db: DB) {
 async function ensureDemoLegalAcceptance(db: DB) {
   await db.insert(schema.userLegalAcceptances).values({
     userId: DEMO_USER_ID,
-    legalSetVersion: "2026-11-02-v1",
+    legalSetVersion: "2026-11-07-v1",
     termsAcceptedAt: new Date(),
     privacyAcknowledgedAt: new Date(),
     method: "email_signup",
@@ -118,19 +118,37 @@ async function ensureDemoPlanRow(db: DB) {
     .from(schema.plansBilling)
     .where(eq(schema.plansBilling.userId, DEMO_USER_ID))
     .limit(1);
-  if (row) return;
+  if (!row) {
+    await db
+      .insert(schema.plansBilling)
+      .values({ userId: DEMO_USER_ID, plan: "free", status: "active" })
+      .onConflictDoNothing();
+  }
+  // Runs even when the plan row already exists: a legal version bump must
+  // re-issue the demo account's acceptance so it can still open the dashboard.
   await db
-    .insert(schema.plansBilling)
-    .values({ userId: DEMO_USER_ID, plan: "free", status: "active" })
+    .insert(schema.legalSets)
+    .values({
+      version: "2026-11-07-v1",
+      termsVersion: "2026-11-07",
+      privacyVersion: "2026-11-07",
+      dpaVersion: "2026-11-07",
+      aupVersion: "2026-11-07",
+      refundVersion: "2026-11-07",
+      requiresReacceptance: false,
+    })
     .onConflictDoNothing();
-  await db.insert(schema.userLegalAcceptances).values({
-    userId: DEMO_USER_ID,
-    legalSetVersion: "2026-11-02-v1",
-    termsAcceptedAt: new Date(),
-    privacyAcknowledgedAt: new Date(),
-    method: "email_signup",
-    docHashes: { demo: true },
-  }).onConflictDoNothing();
+  await db
+    .insert(schema.userLegalAcceptances)
+    .values({
+      userId: DEMO_USER_ID,
+      legalSetVersion: "2026-11-07-v1",
+      termsAcceptedAt: new Date(),
+      privacyAcknowledgedAt: new Date(),
+      method: "email_signup",
+      docHashes: { demo: true },
+    })
+    .onConflictDoNothing();
 }
 
 /** Idempotent incremental migrations for existing databases (phase C onward). */

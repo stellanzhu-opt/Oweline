@@ -3,9 +3,9 @@ import type { LegalDoc } from "./types";
 export const AUP: Record<"en" | "zh", LegalDoc> = {
   en: {
     title: "Acceptable Use Policy",
-    updated: "Last updated: 2026-11-02",
+    updated: "Last updated: 2026-11-07",
     intro:
-      'This Acceptable Use Policy ("AUP") forms part of the agreement between you and Oweline, an independent software product operated by its developer, an independent operator based in China ("we", "us"). It defines what the Service may and may not be used for, and how we handle suspected violations. Contact: support@oweline.com.',
+      'This Acceptable Use Policy ("AUP") forms part of the agreement between you and Oweline ("欧维灵"), a software product operated by YUANCHEN ZHU, an individual based in Harbin, Heilongjiang, China ("we", "us"). It defines what the Service may and may not be used for, and how we handle suspected violations. Contact: support@oweline.com.',
     sections: [
       {
         title: "Scope",
@@ -77,9 +77,9 @@ export const AUP: Record<"en" | "zh", LegalDoc> = {
   },
   zh: {
     title: "可接受使用政策",
-    updated: "最后更新：2026-11-02",
+    updated: "最后更新：2026-11-07",
     intro:
-      "本《可接受使用政策》（下称「本政策」）是你与 Oweline 之间协议的组成部分。Oweline 是一款由其开发者、位于中国的独立运营者运营的独立软件产品（下称「我们」）。本政策界定本服务可以用于什么、不得用于什么，以及我们对疑似违规行为的处理方式。联系方式：support@oweline.com。",
+      "本《可接受使用政策》（下称「本政策」）是你与 Oweline 之间协议的组成部分。Oweline（欧维灵）是由独立开发者朱元辰运营的软件产品，经营者所在地为中国黑龙江省哈尔滨市（下称「我们」）。本政策界定本服务可以用于什么、不得用于什么，以及我们对疑似违规行为的处理方式。联系方式：support@oweline.com。",
     sections: [
       {
         title: "适用范围",
