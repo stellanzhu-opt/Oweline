@@ -2,8 +2,9 @@ import type { PgliteDatabase } from "drizzle-orm/pglite";
 import type { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import path from "node:path";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as schema from "./schema";
+import { DEMO_EMAIL } from "@/lib/demo-account";
 
 export const DEMO_USER_ID = "00000000-0000-4000-8000-000000000001";
 export const DEMO_ORG_ID = "00000000-0000-4000-8000-000000000002";
@@ -26,12 +27,25 @@ async function prepare(db: DB) {
   // contain data created through the real signup/OAuth flows.
   if (process.env.NODE_ENV !== "production") {
     await seedDemoData(db);
+    await migrateDemoAccountEmail(db);
     await ensureDemoDefaultApprovals(db);
     await ensureDemoPlanRow(db);
     await ensureDemoLegalAcceptance(db);
     await ensureDemoReplyAddress(db);
   }
   await ensureLocalSecurityBackfill(db);
+}
+
+/**
+ * Developer databases created before the Oweline rename still carry the old
+ * demo email. Rename only that fixed demo user, and only while it still holds
+ * the legacy address, so no real account is ever touched.
+ */
+async function migrateDemoAccountEmail(db: DB) {
+  await db
+    .update(schema.users)
+    .set({ email: DEMO_EMAIL, emailNormalized: DEMO_EMAIL })
+    .where(and(eq(schema.users.id, DEMO_USER_ID), eq(schema.users.email, "demo@charget.app")));
 }
 
 /** Demo fixture: the workspace owner always has the current legal-set acceptance. */
@@ -361,8 +375,8 @@ async function seedDemoData(db: DB) {
 
   await db.insert(schema.users).values({
     id: DEMO_USER_ID,
-    email: "demo@charget.app",
-    emailNormalized: "demo@charget.app",
+    email: DEMO_EMAIL,
+    emailNormalized: DEMO_EMAIL,
     name: "Demo Founder",
     emailVerifiedAt: new Date(),
   }).onConflictDoNothing();
