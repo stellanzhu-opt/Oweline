@@ -95,6 +95,7 @@ import {
   transitionChangeRequest,
 } from "@/lib/billing/change-requests";
 import { cancelCreemSubscription } from "@/lib/billing/creem-contracts";
+import { subscriptionCancellable } from "@/lib/billing/cancellation";
 import { saveRetentionChoices, type RetentionInput } from "@/lib/billing/resource-locks";
 import { billingFlagAllows } from "@/lib/billing/flags";
 import { openEntitlementWindow } from "@/lib/billing/entitlements";
@@ -2573,6 +2574,61 @@ export async function cancelScheduledChangeAction(formData: FormData) {
   });
   revalidatePath("/dashboard/billing");
   redirect("/dashboard/billing?changed=1");
+}
+
+/**
+ * Stops the active Creem subscription from renewing at the end of the paid
+ * period. Access and entitlements stay untouched until that date.
+ *
+ * This deliberately ignores the BILLING_SELF_SERVE_* flags. Cancelling is a
+ * legal obligation, not an optional upgrade path, so it must stay reachable
+ * while every self-serve change flag is off.
+ */
+export async function cancelSubscriptionAction() {
+  const currentUser = await requireRecentStepUp();
+  if (isProtectedAdminPlan(currentUser.user.role)) {
+    await recordSecurityEvent({ type: "billing.admin_plan_protected", userId: currentUser.user.id });
+    redirect("/dashboard/billing?error=admin_plan_protected");
+  }
+  const userId = currentUser.user.id;
+  const [row] = await db.select().from(plansBilling).where(eq(plansBilling.userId, userId)).limit(1);
+  if (!row?.stripeSubscriptionId) redirect("/dashboard/billing?error=no_subscription");
+  if (row.cancelAtPeriodEnd) redirect("/dashboard/billing?subscription_canceled=1");
+  if (!subscriptionCancellable(row)) redirect("/dashboard/billing?error=not_cancelable");
+
+  const cancelled = await cancelCreemSubscription({
+    subscriptionId: row.stripeSubscriptionId,
+    mode: "scheduled",
+  });
+  if (!cancelled.ok) {
+    await recordSecurityEvent({
+      type: "billing.subscription_change_failed",
+      userId,
+      metadata: { action: "cancel_subscription", detail: cancelled.detail },
+    });
+    redirect(`/dashboard/billing?error=change_failed&detail=${encodeURIComponent(cancelled.detail)}`);
+  }
+
+  await db
+    .update(plansBilling)
+    .set({
+      cancelAtPeriodEnd: true,
+      nextChargeAt: null,
+      lastSyncedAt: new Date(),
+      rowVersion: row.rowVersion + 1,
+    })
+    .where(eq(plansBilling.id, row.id));
+  await recordSecurityEvent({
+    type: "billing.subscription_cancel_scheduled",
+    userId,
+    metadata: {
+      subscriptionId: row.stripeSubscriptionId,
+      mode: "scheduled",
+      currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,
+    },
+  });
+  revalidatePath("/dashboard/billing");
+  redirect("/dashboard/billing?subscription_canceled=1");
 }
 
 /**

@@ -13,6 +13,7 @@ import {
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
   cancelScheduledChangeAction,
+  cancelSubscriptionAction,
   recheckoutScheduledPlanAction,
   requestRefundAction,
   shareRecoveryReportAction,
@@ -34,6 +35,7 @@ import { listChangeRequests, getOpenChangeRequest } from "@/lib/billing/change-r
 import { listDowngradeImpact } from "@/lib/billing/resource-locks";
 import { isRefundEligible } from "@/lib/billing/refund";
 import { billingFlagEnabled } from "@/lib/billing/flags";
+import { subscriptionCancellable } from "@/lib/billing/cancellation";
 import { checkoutAllowedForUser } from "@/lib/ops-switches";
 import { sendingBudgetLimits } from "@/lib/email/sending-budget";
 import { quotaState } from "@/lib/plans/quota";
@@ -93,7 +95,7 @@ const REQUEST_STATUS_LABEL: Record<string, DictKey> = {
   needs_support: "bl.statusFailed",
 };
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ success?: string; changed?: string; canceled?: string; error?: string; cycle?: string; refund_requested?: string }> }) {
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ success?: string; changed?: string; canceled?: string; subscription_canceled?: string; error?: string; cycle?: string; refund_requested?: string }> }) {
   await getReadyDb();
   const sp = await searchParams;
   const lang = await getLang();
@@ -305,6 +307,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           {t("bl.canceled")}
         </div>
       )}
+      {sp.subscription_canceled === "1" && (
+        <div className="rounded-lg border border-success/25 bg-success/10 p-4 text-sm text-success">
+          {t("bl.cancelSubscriptionSuccess")}
+        </div>
+      )}
 
       {pendingChange ? (
         <Card className="border-primary/30 bg-primary/5">
@@ -431,6 +438,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
             {current?.stripeSubscriptionId && current?.billingSource !== "creem" && mode === "live" && (
               <form action="/api/stripe/portal" method="post">
                 <Button type="submit" variant="outline" size="sm">{t("bl.managePortal")}</Button>
+              </form>
+            )}
+            {subscriptionCancellable(current) && (
+              <form action={cancelSubscriptionAction}>
+                <Button type="submit" variant="outline" size="sm">{t("bl.cancelSubscription")}</Button>
               </form>
             )}
           </div>

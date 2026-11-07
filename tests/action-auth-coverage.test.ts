@@ -52,6 +52,7 @@ const ALLOWED_WITHOUT_TENANT_GATE = new Set([
   "subscribeAction",
   "requestPlanChangeAction",
   "cancelScheduledChangeAction",
+  "cancelSubscriptionAction",
   "requestRefundAction",
   "recheckoutScheduledPlanAction",
   // Enforces its own `tier.reportExport` capability check (Growth+).
@@ -129,6 +130,7 @@ describe("server action authorization coverage", () => {
       "subscribeAction",
       "requestPlanChangeAction",
       "cancelScheduledChangeAction",
+      "cancelSubscriptionAction",
       "requestRefundAction",
       "recheckoutScheduledPlanAction",
     ]) {
