@@ -34,7 +34,7 @@ import { catalogEntryFromProductId } from "@/lib/billing/creem";
 import { listChangeRequests, getOpenChangeRequest } from "@/lib/billing/change-requests";
 import { listDowngradeImpact } from "@/lib/billing/resource-locks";
 import { isRefundEligible } from "@/lib/billing/refund";
-import { billingFlagEnabled } from "@/lib/billing/flags";
+import { allowedChangeDirections } from "@/lib/billing/change-permissions";
 import { subscriptionCancellable } from "@/lib/billing/cancellation";
 import { checkoutAllowedForUser } from "@/lib/ops-switches";
 import { sendingBudgetLimits } from "@/lib/email/sending-budget";
@@ -261,9 +261,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     id: currentUser.user.id,
     role: currentUser.user.role,
   });
-  const selfServeChangesEnabled = billingFlagEnabled("self_serve_upgrade")
-    && billingFlagEnabled("self_serve_downgrade")
-    && billingFlagEnabled("self_serve_cycle_change");
+  const enabledDirections = allowedChangeDirections(userId);
   const pendingAmount = pendingChange && isTier(pendingChange.tier) && isCycle(pendingChange.cycle)
     ? CATALOG[pendingChange.tier][pendingChange.cycle] / 100
     : 0;
@@ -544,8 +542,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         snapshotVersion={current?.rowVersion ?? 1}
         targets={targets}
         impactByTier={impactByTier}
-        canChange={canChange && selfServeChangesEnabled}
-        changeEnabled={selfServeChangesEnabled}
+        canChange={canChange}
+        enabledDirections={enabledDirections}
       />
 
       <Card>
