@@ -70,15 +70,16 @@ const CREEM_LIVE_API_BASE = "https://api.creem.io";
 
 /**
  * The API key prefix is the source of truth for the Creem environment:
- * `creem_test_` may only talk to test-api.creem.io and `creem_live_` may only
- * talk to api.creem.io. NODE_ENV is deliberately not consulted: a staging
+ * `creem_test_` may only talk to test-api.creem.io and `creem_` (live) may
+ * only talk to api.creem.io. Live keys carry no `live_` marker. NODE_ENV is
+ * deliberately not consulted: a staging
  * deployment can run with NODE_ENV=production and still use Creem test mode.
  */
 export function creemEnvironment(env: Env = process.env): CreemEnvironment | null {
   const key = env.CREEM_API_KEY?.trim() ?? "";
   const keyEnvironment: CreemEnvironment | null = key.startsWith("creem_test_")
     ? "test"
-    : key.startsWith("creem_live_")
+    : key.startsWith("creem_")
       ? "live"
       : null;
   const base = creemApiBase(env);
@@ -97,8 +98,8 @@ export function creemConfigIssues(env: Env = process.env): string[] {
   const apiKey = env.CREEM_API_KEY?.trim();
   if (!apiKey) {
     issues.push("CREEM_API_KEY is required");
-  } else if (!apiKey.startsWith("creem_test_") && !apiKey.startsWith("creem_live_")) {
-    issues.push("CREEM_API_KEY must start with creem_test_ or creem_live_");
+  } else if (!apiKey.startsWith("creem_test_") && !apiKey.startsWith("creem_")) {
+    issues.push("CREEM_API_KEY must start with creem_test_ (test) or creem_ (live)");
   }
   for (const key of PRODUCT_ENV_KEYS) {
     if (!env[key]?.trim()) issues.push(`${key} is required`);

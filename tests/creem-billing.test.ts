@@ -99,6 +99,12 @@ describe("creem product mapping", () => {
       CREEM_API_KEY: "creem_live_key",
       CREEM_API_BASE: "https://api.creem.io",
     })).toBe("live");
+    // Creem live keys carry no `live_` marker (verified against api.creem.io).
+    expect(creemEnvironment({
+      ...fullEnv,
+      CREEM_API_KEY: "creem_1WM7CLBnoNfCOpjntD59cM",
+      CREEM_API_BASE: "https://api.creem.io",
+    })).toBe("live");
     expect(creemEnvironment({
       ...fullEnv,
       CREEM_API_KEY: "creem_live_key",
