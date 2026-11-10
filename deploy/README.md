@@ -127,7 +127,7 @@ OSS：
 
 ### 3.3 Creem 审核通过后
 
-1. 切换 `CREEM_API_BASE=https://api.creem.io`、`CREEM_API_KEY=creem_live_...`、六个 live product ID、live webhook secret。
+1. 切换 `CREEM_API_BASE=https://api.creem.io`、`CREEM_API_KEY=creem_<live token>`、六个 live product ID、live webhook secret。
 2. 管理员/白名单完成受控 live 验证。
 3. 设置 `PUBLIC_CHECKOUT_ENABLED=true`。
 4. 完成 Resend 书面批准、法律保留期/跨境机制、备份恢复、监控告警后，再设置 `BUSINESS_SEND_ENABLED=true`。
