@@ -3,6 +3,7 @@ import { db } from "@/db";
 import {
   accounts,
   emailReplyAddresses,
+  legalSets,
   orgs,
   plansBilling,
   stripeConnections,
@@ -11,7 +12,7 @@ import {
   userLegalAcceptances,
   users,
 } from "@/db/schema";
-import { LEGAL_SET_VERSION, legalDocHashes } from "@/lib/legal/version";
+import { LEGAL_SET_VERSION, currentLegalSetValues, legalDocHashes } from "@/lib/legal/version";
 import { ensureDefaultRules } from "@/lib/dunning/rules";
 import { newTrialRow } from "@/lib/plans/plan";
 import { abuseKeyForEmail } from "@/lib/security/identity";
@@ -132,6 +133,7 @@ export async function createAccountWorkspace(
     ]);
     if (input.legal) {
       const now = new Date();
+      await tx.insert(legalSets).values(currentLegalSetValues()).onConflictDoNothing();
       await tx.insert(userLegalAcceptances).values({
         userId: user.id,
         legalSetVersion: LEGAL_SET_VERSION,

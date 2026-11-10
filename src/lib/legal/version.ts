@@ -16,6 +16,18 @@ export const LEGAL_DOC_VERSION = "2026-11-07";
 export const LEGAL_CHANGE_CLASS = "clarifying" as const;
 export const STATEMENT_VERSION = "2026-11-07";
 
+export function currentLegalSetValues() {
+  return {
+    version: LEGAL_SET_VERSION,
+    termsVersion: LEGAL_DOC_VERSION,
+    privacyVersion: LEGAL_DOC_VERSION,
+    dpaVersion: LEGAL_DOC_VERSION,
+    aupVersion: LEGAL_DOC_VERSION,
+    refundVersion: LEGAL_DOC_VERSION,
+    requiresReacceptance: false,
+  };
+}
+
 export function legalDocHashes(): Record<string, string> {
   const hashes: Record<string, string> = {};
   for (const kind of LEGAL_KINDS) {
@@ -56,15 +68,7 @@ export async function recordLegalAcceptance(input: RecordLegalAcceptanceInput): 
   // a migration) so a future version bump cannot fail at signup time.
   await db
     .insert(legalSets)
-    .values({
-      version: LEGAL_SET_VERSION,
-      termsVersion: LEGAL_DOC_VERSION,
-      privacyVersion: LEGAL_DOC_VERSION,
-      dpaVersion: LEGAL_DOC_VERSION,
-      aupVersion: LEGAL_DOC_VERSION,
-      refundVersion: LEGAL_DOC_VERSION,
-      requiresReacceptance: false,
-    })
+    .values(currentLegalSetValues())
     .onConflictDoNothing();
   await db
     .insert(userLegalAcceptances)

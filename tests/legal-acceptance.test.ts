@@ -7,6 +7,11 @@ import {
   type AutoSendSnapshot,
 } from "@/lib/dunning/automation-auth";
 import { LEGAL_DOCS, LEGAL_KINDS } from "@/content/legal";
+import {
+  LEGAL_DOC_VERSION,
+  LEGAL_SET_VERSION,
+  currentLegalSetValues,
+} from "@/lib/legal/version";
 
 const org = { brandName: "Acme", replyToEmail: "billing@acme.com" };
 
@@ -97,6 +102,18 @@ describe("automatic-sending authorization snapshots", () => {
 });
 
 describe("legal acceptance terminology (T28)", () => {
+  it("runtime legal-set initialization uses the current versions", () => {
+    expect(currentLegalSetValues()).toEqual({
+      version: LEGAL_SET_VERSION,
+      termsVersion: LEGAL_DOC_VERSION,
+      privacyVersion: LEGAL_DOC_VERSION,
+      dpaVersion: LEGAL_DOC_VERSION,
+      aupVersion: LEGAL_DOC_VERSION,
+      refundVersion: LEGAL_DOC_VERSION,
+      requiresReacceptance: false,
+    });
+  });
+
   const texts: string[] = [];
   for (const kind of LEGAL_KINDS) {
     for (const lang of ["en", "zh"] as const) {

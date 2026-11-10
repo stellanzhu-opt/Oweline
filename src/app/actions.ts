@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { eq, and, inArray, sql } from "drizzle-orm";
 import { db, getReadyDb } from "@/db";
 import { signIn, signOut, DEMO_EMAIL, DEMO_PASSWORD } from "@/auth";
-import { orgs, stripeConnections, dunningRules, dunningEvents, entitlementSegments, plansBilling, users, customers, invoices, paymentFailures, notificationChannels, callOutcomes, trialLedger, webhookEndpoints, webhookDeliveries, userConsents, userLegalAcceptances, userMfa, accounts, stripeAuthorizations, automationAuthorizations, mailboxConnections } from "@/db/schema";
+import { orgs, stripeConnections, dunningRules, dunningEvents, entitlementSegments, plansBilling, users, customers, invoices, paymentFailures, notificationChannels, callOutcomes, trialLedger, webhookEndpoints, webhookDeliveries, userConsents, legalSets, userLegalAcceptances, userMfa, accounts, stripeAuthorizations, automationAuthorizations, mailboxConnections } from "@/db/schema";
 import { getProviderForConnection } from "@/lib/stripe/provider";
 import { simulateConnect, simulateDisconnect, buildSimulatedEvent } from "@/lib/stripe/mock";
 import { handleStripeEvent } from "@/lib/stripe/events";
@@ -38,7 +38,7 @@ import {
 } from "@/lib/security/mfa";
 import { abuseKeyForEmail, isPlausibleEmail, normalizeEmail } from "@/lib/security/identity";
 import { TERMS_VERSION } from "@/lib/security/signup";
-import { LEGAL_SET_VERSION, STATEMENT_VERSION, isLegalReady, legalDocHashes, recordLegalAcceptance } from "@/lib/legal/version";
+import { LEGAL_SET_VERSION, STATEMENT_VERSION, currentLegalSetValues, isLegalReady, legalDocHashes, recordLegalAcceptance } from "@/lib/legal/version";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { shouldRequireLoginTurnstile } from "@/lib/security/login-risk";
 import { consumeAuthMailBudget, sendAuthEmail } from "@/lib/email/auth-mail";
@@ -640,6 +640,7 @@ export async function completeSignupAction(formData: FormData) {
         { userId: user.id, document: "terms", version: TERMS_VERSION },
         { userId: user.id, document: "privacy", version: TERMS_VERSION },
       ]);
+      await tx.insert(legalSets).values(currentLegalSetValues()).onConflictDoNothing();
       await tx.insert(userLegalAcceptances).values({
         userId: user.id,
         legalSetVersion: LEGAL_SET_VERSION,
@@ -654,7 +655,11 @@ export async function completeSignupAction(formData: FormData) {
       userId = user.id;
       organizationId = org.id;
     });
-  } catch {
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error
+      ? String(error.code)
+      : "unknown";
+    console.error(`[auth] signup transaction failed (${code})`);
     redirect("/signup/complete?error=signup_unavailable");
   }
 
