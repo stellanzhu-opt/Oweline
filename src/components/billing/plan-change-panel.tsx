@@ -66,7 +66,7 @@ export function PlanChangePanel({
   targets,
   impactByTier,
   canChange,
-  changeEnabled,
+  enabledDirections,
 }: {
   lang: Lang;
   currentTier: Tier | null;
@@ -78,8 +78,8 @@ export function PlanChangePanel({
   targets: PlanTargetOption[];
   impactByTier: Record<string, ImpactItem[]>;
   canChange: boolean;
-  /** False while Creem mid-cycle change semantics are still unverified. */
-  changeEnabled: boolean;
+  /** Directions the current user may self-serve (for example "upgrade"). */
+  enabledDirections: ChangeDirection[];
 }) {
   const zh = lang === "zh";
   const t = (key: DictKey, params?: Record<string, string | number>) => {
@@ -97,6 +97,8 @@ export function PlanChangePanel({
     () => targets.filter((target) => target.cycle === selectedCycle),
     [targets, selectedCycle],
   );
+
+  const anyChangeEnabled = enabledDirections.length > 0;
 
   function openDialog(target: PlanTargetOption) {
     setIdempotencyKey(
@@ -137,7 +139,7 @@ export function PlanChangePanel({
           </div>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          {!changeEnabled && (
+          {!anyChangeEnabled && (
             <div className="rounded-xl border border-dashed border-warning/40 bg-warning/5 p-4 md:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -162,6 +164,7 @@ export function PlanChangePanel({
             const isCurrent =
               currentTier === target.tier && currentCycle === target.cycle;
             const upgrade = target.direction === "upgrade";
+            const targetEnabled = canChange && enabledDirections.includes(target.direction);
             return (
               <div
                 key={`${target.tier}-${target.cycle}`}
@@ -188,12 +191,18 @@ export function PlanChangePanel({
                 <div className="mt-3 flex flex-wrap gap-2">
                   {isCurrent ? (
                     <Badge variant="success">{zh ? "当前套餐" : "Current plan"}</Badge>
+                  ) : !enabledDirections.includes(target.direction) ? (
+                    <a href="mailto:support@oweline.com?subject=Oweline%20plan%20change">
+                      <Button type="button" size="sm" variant="outline">
+                        {zh ? "联系支持" : "Contact support"}
+                      </Button>
+                    </a>
                   ) : (
                     <Button
                       type="button"
                       size="sm"
                       variant={upgrade ? "default" : "outline"}
-                      disabled={!canChange}
+                      disabled={!targetEnabled}
                       onClick={() => openDialog(target)}
                     >
                       {upgrade
