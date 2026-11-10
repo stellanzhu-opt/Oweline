@@ -64,17 +64,23 @@ export async function consumeRateLimit(
   const key = hashIdentifier(`${namespace}:${identifier}`);
   const now = new Date();
   const resetAt = new Date(now.getTime() + policy.windowMs);
+  // postgres-js serialises a raw Date inside a \`sql\` template to the local
+  // toString() form, which PostgreSQL cannot cast to timestamptz — the insert
+  // then fails and a fail-closed caller sees a false "too many requests".
+  // Bind ISO-8601 strings, which both postgres-js and PGlite accept.
+  const nowIso = now.toISOString();
+  const resetIso = resetAt.toISOString();
   try {
     const result = await db.execute(sql`
       insert into rate_limit_buckets ("key", "count", "reset_at")
-      values (${key}, 1, ${resetAt})
+      values (${key}, 1, ${resetIso})
       on conflict ("key") do update set
         "count" = case
-          when rate_limit_buckets."reset_at" <= ${now} then 1
+          when rate_limit_buckets."reset_at" <= ${nowIso} then 1
           else rate_limit_buckets."count" + 1
         end,
         "reset_at" = case
-          when rate_limit_buckets."reset_at" <= ${now} then ${resetAt}
+          when rate_limit_buckets."reset_at" <= ${nowIso} then ${resetIso}
           else rate_limit_buckets."reset_at"
         end
       returning "count", "reset_at"
@@ -101,7 +107,10 @@ export const RATE_LIMITS = {
   loginIp: { limit: 20, windowMs: 15 * 60_000 },
   loginEmail: { limit: 10, windowMs: 15 * 60_000 },
   loginPair: { limit: 5, windowMs: 15 * 60_000 },
-  signupIp: { limit: 3, windowMs: 60 * 60_000 },
+  // Shared carrier-grade NAT exits can front many unrelated users, so a
+  // per-IP cap of 3/hour produced false "too many attempts" errors. Email and
+  // global buckets still bound abuse.
+  signupIp: { limit: 10, windowMs: 60 * 60_000 },
   signupGlobal: { limit: 20, windowMs: 60 * 60_000 },
   signupEmail: { limit: 3, windowMs: 60 * 60_000 },
   loginCodeEmail: { limit: 5, windowMs: 60 * 60_000 },

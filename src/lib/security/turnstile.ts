@@ -21,6 +21,15 @@ export function isTurnstileBypassed(env: TurnstileEnv = process.env): boolean {
   return env.NODE_ENV !== "production" && !env.TURNSTILE_SECRET?.trim();
 }
 
+/**
+ * Whether the page must wait for a real Turnstile token before it can submit.
+ * A production deployment with a site key but no secret stays enabled so the
+ * form fails closed instead of silently weakening bot protection.
+ */
+export function isTurnstileWidgetEnabled(env: TurnstileEnv = process.env): boolean {
+  return Boolean(env.TURNSTILE_SITE_KEY?.trim()) && !isTurnstileBypassed(env);
+}
+
 export interface TurnstileResult {
   success?: boolean;
   action?: string;

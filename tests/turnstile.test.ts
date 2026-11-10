@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTurnstileBypassed, verifyTurnstile, type TurnstileEnv } from "@/lib/security/turnstile";
+import { isTurnstileBypassed, isTurnstileWidgetEnabled, verifyTurnstile, type TurnstileEnv } from "@/lib/security/turnstile";
 
 const devEnv: TurnstileEnv = { NODE_ENV: "development" };
 const prodEnv: TurnstileEnv = { NODE_ENV: "production", TURNSTILE_SECRET: "secret" };
@@ -19,6 +19,24 @@ describe("isTurnstileBypassed", () => {
 
   it("does not bypass when a secret exists", () => {
     expect(isTurnstileBypassed({ NODE_ENV: "development", TURNSTILE_SECRET: "s" })).toBe(false);
+  });
+});
+
+describe("isTurnstileWidgetEnabled", () => {
+  it("stays disabled for a local widget without a secret", () => {
+    expect(isTurnstileWidgetEnabled({ NODE_ENV: "development", TURNSTILE_SITE_KEY: "site" })).toBe(false);
+  });
+
+  it("enables a configured widget", () => {
+    expect(isTurnstileWidgetEnabled({
+      NODE_ENV: "production",
+      TURNSTILE_SITE_KEY: "site",
+      TURNSTILE_SECRET: "secret",
+    })).toBe(true);
+  });
+
+  it("fails closed when production is missing the secret", () => {
+    expect(isTurnstileWidgetEnabled({ NODE_ENV: "production", TURNSTILE_SITE_KEY: "site" })).toBe(true);
   });
 });
 

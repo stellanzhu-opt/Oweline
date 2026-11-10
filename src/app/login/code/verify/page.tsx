@@ -6,6 +6,7 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TurnstileWidget } from "@/components/turnstile-widget";
 import { getLang } from "@/i18n";
+import { isTurnstileWidgetEnabled } from "@/lib/security/turnstile";
 
 const ERRORS: Record<string, { en: string; zh: string }> = {
   wrong_code: { en: "That code is not correct.", zh: "验证码不正确。" },
@@ -23,6 +24,7 @@ export default async function LoginCodeVerifyPage({ searchParams }: { searchPara
   const zh = lang === "zh";
   const email = (await cookies()).get("cr_auth_email")?.value ?? "";
   const error = sp.error ? ERRORS[sp.error] : undefined;
+  const turnstileEnabled = isTurnstileWidgetEnabled();
 
   return (
     <main className="relative flex min-h-screen items-center justify-center px-6 pb-10 pt-24">
@@ -44,11 +46,11 @@ export default async function LoginCodeVerifyPage({ searchParams }: { searchPara
             </div>
             <Button type="submit" className="w-full">{zh ? "登录" : "Sign in"}</Button>
           </form>
-          <form action={requestLoginCodeAction} className="space-y-3 border-t border-border pt-4">
+          <form id="login-code-resend-form" action={requestLoginCodeAction} className="space-y-3 border-t border-border pt-4">
             <input type="hidden" name="email" value={email} />
             <input type="hidden" name="turnstileAction" value="login_resend" />
             <TurnstileWidget action="login_resend" />
-            <Button type="submit" variant="outline" className="w-full">{zh ? "重新发送验证码" : "Resend code"}</Button>
+            <Button type="submit" variant="outline" className="w-full" disabled={turnstileEnabled}>{zh ? "重新发送验证码" : "Resend code"}</Button>
           </form>
         </CardContent>
       </Card>

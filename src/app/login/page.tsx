@@ -12,6 +12,7 @@ import { TurnstileWidget } from "@/components/turnstile-widget";
 import { GoogleOAuthButton } from "@/components/google-oauth-button";
 import { isGoogleOAuthConfigured } from "@/lib/security/google-oauth";
 import { getReadyDb } from "@/db";
+import { isTurnstileWidgetEnabled } from "@/lib/security/turnstile";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   await getReadyDb();
   const identity = await getRequestIdentity();
   const needsTurnstile = await shouldRequireLoginTurnstile({ ipHash: identity.ipHash });
+  const turnstileEnabled = needsTurnstile && isTurnstileWidgetEnabled();
   const googleEnabled = isGoogleOAuthConfigured();
   const googleErrorKey = sp.error === "google_unverified"
     ? "login.errorGoogleUnverified"
@@ -74,7 +76,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               </div>
             </div>
           )}
-          <form action={signInCredentialsAction} className="space-y-4">
+          <form id="login-form" action={signInCredentialsAction} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email">{t("login.email")}</Label>
               <Input id="email" name="email" type="email" required autoComplete="email" />
@@ -85,7 +87,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </div>
             <div className="text-right"><Link href="/forgot-password" className="text-xs font-medium text-primary hover:underline">{t("login.forgot")}</Link></div>
             {needsTurnstile && <TurnstileWidget action="login" />}
-            <Button type="submit" className="w-full">{t("login.submit")}</Button>
+            <Button type="submit" className="w-full" disabled={turnstileEnabled}>{t("login.submit")}</Button>
           </form>
           <p className="mt-3 text-center text-xs">
             <Link href="/login/code" className="font-medium text-primary hover:underline">

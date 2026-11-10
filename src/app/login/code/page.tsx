@@ -6,11 +6,13 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TurnstileWidget } from "@/components/turnstile-widget";
 import { getLang } from "@/i18n";
+import { isTurnstileWidgetEnabled } from "@/lib/security/turnstile";
 
 export default async function LoginCodePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const sp = await searchParams;
   const lang = await getLang();
   const zh = lang === "zh";
+  const turnstileEnabled = isTurnstileWidgetEnabled();
 
   return (
     <main className="relative flex min-h-screen items-center justify-center px-6 pb-10 pt-24">
@@ -35,13 +37,13 @@ export default async function LoginCodePage({ searchParams }: { searchParams: Pr
               {sp.error === "invalid_email" && (zh ? "请输入有效的邮箱地址。" : "Enter a valid email address.")}
             </p>
           )}
-          <form action={requestLoginCodeAction} className="space-y-4">
+          <form id="login-code-form" action={requestLoginCodeAction} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email">{zh ? "邮箱" : "Email"}</Label>
               <Input id="email" name="email" type="email" required autoComplete="email" autoFocus className="bg-card" />
             </div>
             <TurnstileWidget action="login_code" />
-            <Button type="submit" className="w-full">{zh ? "发送登录验证码" : "Send sign-in code"}</Button>
+            <Button type="submit" className="w-full" disabled={turnstileEnabled}>{zh ? "发送登录验证码" : "Send sign-in code"}</Button>
           </form>
           <p className="text-center text-xs text-muted-foreground">
             <Link href="/login" className="font-medium text-primary hover:underline">{zh ? "改用密码登录" : "Use a password instead"}</Link>

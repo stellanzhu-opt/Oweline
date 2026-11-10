@@ -8,6 +8,7 @@ import { TurnstileWidget } from "@/components/turnstile-widget";
 import { getLang, createT, type DictKey } from "@/i18n";
 import { GoogleOAuthButton } from "@/components/google-oauth-button";
 import { isGoogleOAuthConfigured } from "@/lib/security/google-oauth";
+import { isTurnstileWidgetEnabled } from "@/lib/security/turnstile";
 
 const ERRORS: Record<string, DictKey> = {
   invalid_email: "signup.error.invalid_email",
@@ -23,6 +24,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   const intentCycle = sp.cycle === "month" || sp.cycle === "quarter" || sp.cycle === "year" ? sp.cycle : "";
   const errorKey = sp.error ? ERRORS[sp.error] : undefined;
   const googleEnabled = isGoogleOAuthConfigured();
+  const turnstileEnabled = isTurnstileWidgetEnabled();
 
   return (
     <main className="relative flex min-h-screen items-center justify-center px-6 pb-10 pt-24">
@@ -59,7 +61,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
               </div>
             </div>
           )}
-          <form action={requestSignupCodeAction} className="space-y-4">
+          <form id="signup-form" action={requestSignupCodeAction} className="space-y-4">
             {intentPlan && <input type="hidden" name="intentPlan" value={intentPlan} />}
             {intentCycle && <input type="hidden" name="intentCycle" value={intentCycle} />}
             <div className="space-y-1.5">
@@ -72,7 +74,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
               </p>
             </div>
             <TurnstileWidget action="signup" />
-            <Button type="submit" className="w-full">{zh ? "发送验证码" : "Send verification code"}</Button>
+            <Button type="submit" className="w-full" disabled={turnstileEnabled}>{zh ? "发送验证码" : "Send verification code"}</Button>
             <p className="text-center text-xs text-muted-foreground">
               {t("signup.haveAccount")}{" "}
               <Link href="/login" className="font-medium text-primary hover:underline">{t("signup.loginLink")}</Link>
