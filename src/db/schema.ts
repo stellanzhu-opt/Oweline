@@ -309,6 +309,19 @@ export const entitlementSegments = pgTable("entitlement_segments", {
 ]);
 
 /** A user's explicit request to change their subscription. */
+export const adminPlanGrants = pgTable("admin_plan_grants", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tier: text("tier").notNull(), // starter | growth
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  reason: text("reason"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("admin_plan_grants_user_idx").on(t.userId, t.startsAt),
+]);
+
 export const billingChangeRequests = pgTable("billing_change_requests", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),

@@ -3,28 +3,52 @@ import { db, getReadyDb } from "@/db";
 import {
   users, orgs, plansBilling, stripeConnections, siteVisits, emailOutbox,
 } from "@/db/schema";
-import { sql, eq, desc, count, gte } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, isNotNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { buildFunnel } from "@/lib/admin/funnel";
 import { getUserTier, trialDaysLeft } from "@/lib/plans/plan";
 import { TrendChart, CountryPie, SourceBars, type DailyPoint, type SlicePoint } from "@/components/admin/charts";
 import { getLang } from "@/i18n";
+import { countryNameZh } from "@/i18n/countries";
+import { FilterSelect } from "@/components/admin/filter-select";
+import { activeAdminPlanGrant } from "@/lib/billing/admin-grants";
 import { rowsOf } from "@/lib/db-result";
-import { releaseSendingSuspensionAction, resolveUnknownDeliveryAction } from "./actions";
+import { releaseSendingSuspensionAction, resolveUnknownDeliveryAction, revokeUserPlanGrantAction, setUserPlanGrantAction } from "./actions";
 
 const PAGE_SIZE = 20;
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; source?: string; country?: string; status?: string; stripe?: string }> }) {
   const params = await searchParams;
   await getReadyDb();
   const lang = await getLang();
   const zh = lang === "zh";
   const page = Math.max(1, Number(params.page ?? "1") || 1);
+  const q = (params.q ?? "").trim().slice(0, 200);
+  const from = (params.from ?? "").trim();
+  const to = (params.to ?? "").trim();
+  const source = (params.source ?? "").trim();
+  const country = (params.country ?? "").trim();
+  const status = (params.status ?? "").trim();
+  const stripe = (params.stripe ?? "").trim();
+  const filterConditions: SQL[] = [];
+  if (q) filterConditions.push(or(ilike(users.email, `%${q}%`), ilike(users.emailNormalized, `%${q}%`))!);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(from)) filterConditions.push(gte(users.createdAt, new Date(from + "T00:00:00.000Z")));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(to)) filterConditions.push(lte(users.createdAt, new Date(to + "T23:59:59.999Z")));
+  if (source === "email_code" || source === "google") filterConditions.push(eq(users.signupSource, source));
+  if (country) filterConditions.push(eq(users.signupCountry, country));
+  if (status === "admin") filterConditions.push(eq(users.role, "admin"));
+  if (status === "trial") filterConditions.push(sql`${plansBilling.plan} = 'trial'`);
+  if (status === "paid") filterConditions.push(sql`${plansBilling.plan} in ('starter','growth','scale') and ${plansBilling.status} = 'active'`);
+  if (status === "read_only") filterConditions.push(sql`${plansBilling.plan} = 'read_only'`);
+  if (stripe === "connected") filterConditions.push(sql`exists (select 1 from orgs o join stripe_connections sc on sc.org_id = o.id where o.owner_user_id = ${users.id} and sc.status = 'active')`);
+  if (stripe === "disconnected") filterConditions.push(sql`not exists (select 1 from orgs o join stripe_connections sc on sc.org_id = o.id where o.owner_user_id = ${users.id} and sc.status = 'active')`);
+  const userWhere = filterConditions.length > 0 ? and(...filterConditions) : undefined;
 
   // --- Top cards ---
   const [visitsAgg] = await db.select({
     pageviews: count(),
     visits: sql<number>`count(distinct ${siteVisits.visitSessionId})`.mapWith(Number),
     visitors: sql<number>`count(distinct ${siteVisits.visitorId})`.mapWith(Number),
+    ipVisitors: sql<number>`count(distinct ${siteVisits.ipHash})`.mapWith(Number),
   }).from(siteVisits);
   const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
   const [todayVisits] = await db.select({ c: sql<number>`count(distinct ${siteVisits.visitSessionId})`.mapWith(Number) })
@@ -65,8 +89,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     country: sql<string>`coalesce(nullif(${siteVisits.country}, ''), 'Unknown')`,
     c: count(),
   }).from(siteVisits).groupBy(sql`1`).orderBy(sql`count(*) desc`).limit(9);
+  const countryLabel = (code: string) => code === "Unknown" ? (zh ? "未知" : "Unknown") : countryNameZh(code) ?? code;
   const countryData: SlicePoint[] = countryRows.slice(0, 8).map((r) => ({
-    name: r.country || "Unknown", value: Number(r.c),
+    name: countryLabel(r.country || "Unknown"), value: Number(r.c),
   }));
   if (countryRows.length > 8) {
     const rest = countryRows.slice(8).reduce((acc, r) => acc + Number(r.c), 0);
@@ -128,7 +153,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     .limit(20);
 
   // --- User detail (paged) ---
-  const [totalUsers] = await db.select({ c: count() }).from(users);
+  const [totalUsers] = await db
+    .select({ c: count() })
+    .from(users)
+    .leftJoin(plansBilling, eq(plansBilling.userId, users.id))
+    .where(userWhere);
+  const countryOptionRows = await db
+    .selectDistinct({ country: users.signupCountry })
+    .from(users)
+    .where(isNotNull(users.signupCountry));
   const totalPages = Math.max(1, Math.ceil(Number(totalUsers?.c ?? 0) / PAGE_SIZE));
   const userRows = await db
     .select({
@@ -146,6 +179,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     })
     .from(users)
     .leftJoin(plansBilling, eq(plansBilling.userId, users.id))
+    .where(userWhere)
     .orderBy(sql`case when ${users.role} = 'admin' then 0 else 1 end`, desc(users.createdAt))
     .limit(PAGE_SIZE)
     .offset((page - 1) * PAGE_SIZE);
@@ -167,18 +201,32 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           : u.currentPeriodEnd
             ? `${(u.plan ?? "").toUpperCase()} · ${u.currentPeriodEnd.toISOString().slice(0, 10)}`
             : (u.plan ?? "—");
-    return { ...u, connCount: Number(connCount), tierId: tier.id, statusLabel };
+    const grant = await activeAdminPlanGrant(u.id);
+    return { ...u, connCount: Number(connCount), tierId: tier.id, statusLabel, grant };
   }));
 
   const L = (zhText: string, enText: string) => (zh ? zhText : enText);
+  const todayDate = new Date().toISOString().slice(0, 10);
+  const makeHref = (overrides: Record<string, string | undefined>) => {
+    const next = new URLSearchParams();
+    const keep: Record<string, string> = { q, from, to, source, country, status, stripe };
+    for (const [key, value] of Object.entries(keep)) if (value) next.set(key, value);
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    const query = next.toString();
+    return query ? `/admin?${query}` : "/admin";
+  };
 
   return (
     <div className="space-y-6">
       {/* Top cards */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-7">
         {[
           [L("总访问量", "Total visits"), visitsAgg?.visits ?? 0],
           [L("Pageview", "Pageviews"), visitsAgg?.pageviews ?? 0],
+          [L("独立 IP 访客", "Unique IPs"), visitsAgg?.ipVisitors ?? 0],
           [L("独立访客", "Unique visitors"), visitsAgg?.visitors ?? 0],
           [L("今日访问", "Visits today"), todayVisits?.c ?? 0],
           [L("注册用户", "Signups"), Number(signupsAgg?.c ?? 0)],
@@ -281,7 +329,28 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       {/* User detail */}
       <section className="rounded-xl border border-border bg-card p-5">
-        <h2 className="mb-4 text-sm font-semibold">{L("用户明细", "Users")}</h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold">{L("用户明细", "Users")}</h2>
+          <form method="get" className="flex flex-wrap items-center gap-2">
+            <input name="q" defaultValue={q} placeholder={L("按邮箱搜索", "Search by email")} className="h-8 w-56 rounded-md border border-input bg-background px-2 text-xs" />
+            <button className="h-8 rounded-md border border-border px-3 text-xs">{L("搜索", "Search")}</button>
+          </form>
+        </div>
+        <div className="mb-3 grid gap-3 md:grid-cols-3 lg:grid-cols-6">
+          <FilterSelect name="source" label={L("来源", "Source")} current={source} allLabel={zh ? "全部" : "All"} options={[{ value: "email_code", label: L("邮箱", "Email") }, { value: "google", label: "Google" }]} />
+          <FilterSelect name="country" label={L("国家", "Country")} current={country} allLabel={zh ? "全部" : "All"} options={countryOptionRows.map((row) => ({ value: row.country ?? "", label: countryNameZh(row.country) ?? row.country ?? "" }))} />
+          <FilterSelect name="status" label={L("状态", "Status")} current={status} allLabel={zh ? "全部" : "All"} options={[{ value: "admin", label: L("管理员", "Admin") }, { value: "trial", label: L("试用中", "Trial") }, { value: "paid", label: L("已付费", "Paid") }, { value: "read_only", label: L("只读", "Read-only") }]} />
+          <FilterSelect name="stripe" label={L("Stripe", "Stripe")} current={stripe} allLabel={zh ? "全部" : "All"} options={[{ value: "connected", label: L("已连接", "Connected") }, { value: "disconnected", label: L("未连接", "Not connected") }]} />
+          <form method="get" className="flex flex-col gap-1">
+            <label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{L("注册时间", "Registered")}</label>
+            <div className="flex items-center gap-1">
+              <input type="date" name="from" defaultValue={from} className="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+              <span>{L("至", "to")}</span>
+              <input type="date" name="to" defaultValue={to} className="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+              <button className="h-8 rounded-md border border-border px-2 text-xs">{L("筛选", "Filter")}</button>
+            </div>
+          </form>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -291,7 +360,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 <th className="pb-2 pr-3 font-medium">{L("来源", "Source")}</th>
                 <th className="pb-2 pr-3 font-medium">{L("国家", "Country")}</th>
                 <th className="pb-2 pr-3 font-medium">{L("状态", "Status")}</th>
-                <th className="pb-2 font-medium">{L("Stripe", "Stripe")}</th>
+                <th className="pb-2 pr-3 font-medium">{L("Stripe", "Stripe")}</th>
+                <th className="pb-2 font-medium">{L("套餐授权", "Plan grant")}</th>
               </tr>
             </thead>
             <tbody>
@@ -303,22 +373,49 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   </td>
                   <td className="py-2.5 pr-3 text-xs tabular-nums text-muted-foreground">{u.createdAt.toISOString().slice(0, 10)}</td>
                   <td className="py-2.5 pr-3 text-xs">{u.source === "google" ? "Google" : u.source === "email_code" ? (zh ? "邮箱" : "Email") : "—"}</td>
-                  <td className="py-2.5 pr-3 text-xs">{u.country ?? "—"}</td>
+                  <td className="py-2.5 pr-3 text-xs">{u.country ? countryNameZh(u.country) ?? u.country : "—"}</td>
                   <td className="py-2.5 pr-3 text-xs">{u.statusLabel}</td>
                   <td className="py-2.5 text-xs tabular-nums">{u.connCount}</td>
+                  <td className="py-2.5 pl-3 text-xs">
+                    {u.role === "admin" ? "—" : (
+                      <div className="flex flex-col gap-1">
+                        {u.grant ? <p>{u.grant.tier.toUpperCase()} {L("至", "to")} {u.grant.endsAt.toISOString().slice(0, 10)}</p> : <p className="text-muted-foreground">—</p>}
+                        <details>
+                          <summary className="cursor-pointer text-primary">{L("设置套餐授权", "Set plan grant")}</summary>
+                          <form action={setUserPlanGrantAction} className="mt-2 flex flex-col gap-2">
+                            <input type="hidden" name="userId" value={u.id} />
+                            <select name="tier" defaultValue={u.grant?.tier ?? "starter"} className="h-8 rounded-md border border-input bg-background px-2 text-xs">
+                              <option value="starter">Starter</option>
+                              <option value="growth">Growth</option>
+                            </select>
+                            <input type="date" name="startsAt" defaultValue={u.grant?.startsAt.toISOString().slice(0, 10) ?? todayDate} required className="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+                            <input type="date" name="endsAt" defaultValue={u.grant?.endsAt.toISOString().slice(0, 10)} required className="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+                            <input name="reason" placeholder={L("备注（可选）", "Reason (optional)")} className="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+                            <button className="h-8 rounded-md border border-border px-3 text-xs">{L("保存授权", "Save grant")}</button>
+                          </form>
+                          {u.grant && (
+                            <form action={revokeUserPlanGrantAction} className="mt-1">
+                              <input type="hidden" name="userId" value={u.id} />
+                              <button className="text-xs text-destructive">{L("清除授权", "Revoke grant")}</button>
+                            </form>
+                          )}
+                        </details>
+                      </div>
+                    )}
+                  </td>
                 </tr>
               ))}
               {!detailWithOrg.length && (
-                <tr><td colSpan={6} className="py-8 text-center text-muted-foreground">{L("暂无用户", "No users yet")}</td></tr>
+                <tr><td colSpan={7} className="py-8 text-center text-muted-foreground">{L("暂无用户", "No users yet")}</td></tr>
               )}
             </tbody>
           </table>
         </div>
         {totalPages > 1 && (
           <div className="mt-4 flex items-center justify-end gap-2 text-xs">
-            {page > 1 && <Link href={`/admin?page=${page - 1}`} className="rounded-md border border-border px-3 py-1.5 hover:bg-muted">{L("上一页", "Prev")}</Link>}
+            {page > 1 && <Link href={makeHref({ page: String(page - 1) })} className="rounded-md border border-border px-3 py-1.5 hover:bg-muted">{L("上一页", "Prev")}</Link>}
             <span className="text-muted-foreground">{page} / {totalPages}</span>
-            {page < totalPages && <Link href={`/admin?page=${page + 1}`} className="rounded-md border border-border px-3 py-1.5 hover:bg-muted">{L("下一页", "Next")}</Link>}
+            {page < totalPages && <Link href={makeHref({ page: String(page + 1) })} className="rounded-md border border-border px-3 py-1.5 hover:bg-muted">{L("下一页", "Next")}</Link>}
           </div>
         )}
       </section>
