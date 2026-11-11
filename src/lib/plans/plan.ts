@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { activeAdminPlanGrant } from "@/lib/billing/admin-grants";
 import { db } from "@/db";
 import { orgs, plansBilling, users } from "@/db/schema";
 import { DEMO_USER_ID } from "@/db/seed";
@@ -63,22 +64,26 @@ export async function resolveEffectiveTier(userId: string, now = new Date()): Pr
   // regardless of which paid window would otherwise apply.
   if (row?.billingHold) return READ_ONLY_TIER;
   const windows = await listEntitlementWindows(userId);
-  if (windows.length > 0) {
-    const active = pickActiveSegment(windows, now);
-    if (active) return tierFromSegment(active);
-    // A past-due account keeps the tier it paid for during the grace window.
-    if (
-      row?.status === "past_due" &&
-      row.pastDueSince &&
-      now.getTime() <= row.pastDueSince.getTime() + PLAN_GRACE_DAYS * DAY_MS
-    ) {
-      const last = windows
-        .filter((w) => w.source !== "trial")
-        .sort((a, b) => b.validFrom.getTime() - a.validFrom.getTime())[0];
-      if (last) return tierFromSegment(last);
-    }
-    return READ_ONLY_TIER;
+  const active = pickActiveSegment(windows, now);
+  // Paid and contract windows always win over an operator grant.
+  if (active && active.source !== "trial") return tierFromSegment(active);
+  // A past-due account keeps the tier it paid for during the grace window.
+  if (
+    windows.length > 0 &&
+    row?.status === "past_due" &&
+    row.pastDueSince &&
+    now.getTime() <= row.pastDueSince.getTime() + PLAN_GRACE_DAYS * DAY_MS
+  ) {
+    const last = windows
+      .filter((w) => w.source !== "trial")
+      .sort((a, b) => b.validFrom.getTime() - a.validFrom.getTime())[0];
+    if (last) return tierFromSegment(last);
   }
+  // Operator grants only fill gaps: they never replace what a customer paid for.
+  const grant = await activeAdminPlanGrant(userId, now);
+  if (grant) return TIERS[grant.tier] ?? READ_ONLY_TIER;
+  if (active) return tierFromSegment(active);
+  if (windows.length > 0) return READ_ONLY_TIER;
   return resolvePlanRow(row, now, { isDemo: userId === DEMO_USER_ID });
 }
 

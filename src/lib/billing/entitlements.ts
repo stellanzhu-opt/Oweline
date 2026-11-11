@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { db } from "@/db";
+import { activeAdminPlanGrant } from "@/lib/billing/admin-grants";
 import { entitlementSegments, users } from "@/db/schema";
 import {
   READ_ONLY_TIER,
@@ -240,12 +241,18 @@ export async function resolveEntitlementTier(
     return { tier: TIERS.scale, segment: null, protectedAdmin: true };
   }
   const windows = await listEntitlementWindows(userId);
-  if (windows.length === 0) {
-    return { tier: READ_ONLY_TIER, segment: null, protectedAdmin: false };
-  }
   const active = pickActiveSegment(windows, now);
-  if (!active) return { tier: READ_ONLY_TIER, segment: null, protectedAdmin: false };
-  return { tier: tierFromSegment(active), segment: active, protectedAdmin: false };
+  // Paid and contract windows always win over an operator grant.
+  if (active && active.source !== "trial") {
+    return { tier: tierFromSegment(active), segment: active, protectedAdmin: false };
+  }
+  const grant = await activeAdminPlanGrant(userId, now);
+  if (grant) {
+    const tier = TIERS[grant.tier as PaidTierId] ?? READ_ONLY_TIER;
+    return { tier, segment: null, protectedAdmin: false };
+  }
+  if (active) return { tier: tierFromSegment(active), segment: active, protectedAdmin: false };
+  return { tier: READ_ONLY_TIER, segment: null, protectedAdmin: false };
 }
 
 /** True when a window covers `at` for this user. */

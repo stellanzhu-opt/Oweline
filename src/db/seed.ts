@@ -337,6 +337,13 @@ async function runIncrementalMigrations(db: DB) {
     const stmts18 = fs.readFileSync(path.join(process.cwd(), "drizzle", "0018_billing_lifecycle.sql"), "utf8");
     await (db.$client as { exec: (s: string) => Promise<unknown> }).exec(stmts18);
   }
+
+  // 0020: operator plan grants (fill-gap only) and site-visit ip_hash index.
+  const adminPlanGrantsTable = await db.execute(sql`select to_regclass('public.admin_plan_grants') as t`);
+  if (!(adminPlanGrantsTable.rows?.[0] as { t: string | null } | undefined)?.t) {
+    const stmts20 = fs.readFileSync(path.join(process.cwd(), "drizzle", "0020_admin_plan_grants.sql"), "utf8");
+    await (db.$client as { exec: (s: string) => Promise<unknown> }).exec(stmts20);
+  }
 }
 
 async function ensureSchema(db: DB) {

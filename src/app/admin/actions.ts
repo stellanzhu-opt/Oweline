@@ -12,6 +12,8 @@ import {
   securityEvents,
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/security/authz";
+import { grantAdminPlan, revokeAdminPlanGrants } from "@/lib/billing/admin-grants";
+import { users } from "@/db/schema";
 
 export async function resolveUnknownDeliveryAction(formData: FormData) {
   const current = await requireAdmin();
@@ -86,6 +88,69 @@ export async function releaseSendingSuspensionAction(formData: FormData) {
       type: "email_sending_suspension_released",
       metadata: { reason },
     });
+  });
+  revalidatePath("/admin");
+}
+
+async function targetNonAdminUser(userId: string) {
+  const [row] = await db
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!row || row.role === "admin") return null;
+  return row;
+}
+
+export async function setUserPlanGrantAction(formData: FormData) {
+  const current = await requireAdmin();
+  const userId = String(formData.get("userId") ?? "");
+  const tier = String(formData.get("tier") ?? "");
+  const startsAtRaw = String(formData.get("startsAt") ?? "");
+  const endsAtRaw = String(formData.get("endsAt") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
+  if (!userId || !["starter", "growth"].includes(tier) || !startsAtRaw || !endsAtRaw) return;
+  const target = await targetNonAdminUser(userId);
+  if (!target) return;
+  const startsAt = new Date(startsAtRaw.length === 10 ? startsAtRaw + "T00:00:00.000Z" : startsAtRaw);
+  const endsAt = new Date(endsAtRaw.length === 10 ? endsAtRaw + "T23:59:59.999Z" : endsAtRaw);
+  if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || startsAt.getTime() >= endsAt.getTime()) return;
+  await grantAdminPlan({
+    userId: target.id,
+    tier: tier as "starter" | "growth",
+    startsAt,
+    endsAt,
+    reason: reason || null,
+    createdBy: current.user.id,
+  });
+  await db.insert(securityEvents).values({
+    userId: current.user.id,
+    orgId: null,
+    type: "admin_plan_grant_set",
+    metadata: {
+      targetUserId: target.id,
+      tier,
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      reason: reason || null,
+    },
+  });
+  revalidatePath("/admin");
+}
+
+export async function revokeUserPlanGrantAction(formData: FormData) {
+  const current = await requireAdmin();
+  const userId = String(formData.get("userId") ?? "");
+  if (!userId) return;
+  const target = await targetNonAdminUser(userId);
+  if (!target) return;
+  const revoked = await revokeAdminPlanGrants(target.id);
+  if (revoked === 0) return;
+  await db.insert(securityEvents).values({
+    userId: current.user.id,
+    orgId: null,
+    type: "admin_plan_grant_revoked",
+    metadata: { targetUserId: target.id, revokedAt: new Date().toISOString() },
   });
   revalidatePath("/admin");
 }
