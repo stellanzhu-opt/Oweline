@@ -39,6 +39,10 @@ describe("buildDunningEmail injection guard", () => {
     expect(html).toContain("Hi Ada,");
     expect(html).toContain("$125.00");
   });
+  it("formats invoice minor units in the invoice currency", () => {
+    expect(buildDunningEmail({ ...base, currency: "jpy", amountDueCents: 12500 }).subject).toContain("¥12,500");
+    expect(buildDunningEmail({ ...base, currency: "eur" }).subject).toContain("€125.00");
+  });
 
   it("strips dangerous invoice and unsubscribe URL schemes", () => {
     const { html } = buildDunningEmail({

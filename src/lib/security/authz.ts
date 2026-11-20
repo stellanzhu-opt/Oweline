@@ -53,3 +53,9 @@ export async function requireAdmin() {
   if (current.user.role !== "admin") notFound();
   return current;
 }
+
+export async function requireAdminStepUp() {
+  const current = await requireAdmin();
+  if (!hasRecentStepUp(current)) redirect("/dashboard/settings/security?stepup=1");
+  return current;
+}

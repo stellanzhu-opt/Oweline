@@ -35,7 +35,7 @@ import { RATE_LIMITS, consumeRateLimit } from "@/lib/security/rate-limit";
 import { getEmailDomainProvider, type EmailDomainResult } from "./domain-provider";
 import { getMerchantProviderAccount, mailboxProviderApproval, merchantMailApproval } from "./provider-policy";
 import { isMailboxReadyForCustomer } from "./mailbox-readiness";
-import { selectResourcesWithinPlan } from "@/lib/plans/access-policy";
+import { selectRetainedResources } from "@/lib/plans/retained-resources";
 import { OCCUPIED_MAILBOX_STATUSES } from "./mailbox-limits";
 
 export const REPLY_CODE_TTL_MS = 10 * 60_000;
@@ -487,7 +487,7 @@ export async function setDefaultSendingDomain(input: {
   const domains = await db.select().from(emailSenderDomains)
     .where(and(eq(emailSenderDomains.orgId, input.orgId), isNull(emailSenderDomains.releasedAt)));
   const allowedDomainIds = new Set(
-    selectResourcesWithinPlan(domains, tier.maxSendingDomains).map((domain) => domain.id),
+    (await selectRetainedResources(domains, tier.maxSendingDomains, input.orgId, "sending_domain")).map((domain) => domain.id),
   );
   if (!row || !allowedDomainIds.has(row.id)) return { ok: false, reason: "domain_limit" };
   const approval = await merchantMailApproval();
@@ -760,7 +760,7 @@ export async function setDefaultReplyAddress(input: {
     eq(emailReplyAddresses.status, "verified"),
   ));
   const allowedReplyIds = new Set(
-    selectResourcesWithinPlan(verifiedReplies, tier.maxReplyToAddresses).map((reply) => reply.id),
+    (await selectRetainedResources(verifiedReplies, tier.maxReplyToAddresses, input.orgId, "reply_to")).map((reply) => reply.id),
   );
   if (!allowedReplyIds.has(address.id)) return { ok: false, reason: "reply_limit" };
   await db.transaction(async (tx) => {
@@ -943,13 +943,14 @@ export async function setDefaultMailboxConnection(input: {
     .where(eq(orgs.id, input.orgId))
     .limit(1);
   const allowedMailboxIds = new Set(
-    selectResourcesWithinPlan(
+    (await selectRetainedResources(
       occupiedMailboxes.map((candidate) => ({
         ...candidate,
         isDefault: candidate.id === orgDefaultBox[0]?.defaultMailboxConnectionId,
       })),
       tier.maxMailboxConnections,
-    ).map((candidate) => candidate.id),
+      input.orgId, "mailbox_connection",
+    )).map((candidate) => candidate.id),
   );
   if (!mailbox || !allowedMailboxIds.has(mailbox.id)) {
     return { ok: false, reason: "sender_not_allowed" };

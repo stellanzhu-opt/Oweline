@@ -10,6 +10,7 @@ import {
   index,
   uniqueIndex,
   primaryKey,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -144,7 +145,10 @@ export const customers = pgTable(
   /** Stripe customer metadata, used for Growth rule segmentation. */
   metadata: jsonb("metadata").$type<Record<string, string>>().notNull().default({}),
   },
-  (t) => [uniqueIndex("customers_conn_stripe_uq").on(t.connectionId, t.stripeCustomerId)]
+  (t) => [
+    uniqueIndex("customers_conn_stripe_uq").on(t.connectionId, t.stripeCustomerId),
+    uniqueIndex("customers_id_connection_uq").on(t.id, t.connectionId),
+  ]
 );
 
 export const invoices = pgTable(
@@ -170,7 +174,11 @@ export const invoices = pgTable(
     remoteStatusCheckedAt: timestamp("remote_status_checked_at", { withTimezone: true }),
     /** Set when the engine skipped this invoice because the workspace is over quota. */
     dunningHeldAt: timestamp("dunning_held_at", { withTimezone: true }),
-  }
+  },
+  (t) => [
+    uniqueIndex("invoices_id_connection_uq").on(t.id, t.connectionId),
+    foreignKey({ name: "invoices_customer_connection_fk", columns: [t.customerId, t.connectionId], foreignColumns: [customers.id, customers.connectionId] }).onDelete("cascade"),
+  ]
 );
 
 export const paymentFailures = pgTable("payment_failures", {
@@ -182,7 +190,7 @@ export const paymentFailures = pgTable("payment_failures", {
   occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   resolution: text("resolution"), // stripe_auto | our_flow
-});
+}, (t) => [foreignKey({ name: "payment_failures_invoice_connection_fk", columns: [t.invoiceId, t.connectionId], foreignColumns: [invoices.id, invoices.connectionId] }).onDelete("cascade")]);
 
 export const dunningRules = pgTable(
   "dunning_rules",
@@ -306,6 +314,7 @@ export const entitlementSegments = pgTable("entitlement_segments", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("entitlement_segments_user_from_idx").on(t.userId, t.validFrom),
+  uniqueIndex("entitlement_segments_payment_reference_uq").on(t.userId, t.reference).where(sql`${t.source} = 'payment' and ${t.reference} is not null`),
 ]);
 
 /** A user's explicit request to change their subscription. */
@@ -863,6 +872,9 @@ export const providerEvents = pgTable("provider_events", {
   providerEventId: text("provider_event_id").notNull(),
   type: text("type").notNull(),
   status: text("status").notNull().default("received"),
+  /** Versioned billing intent; excludes customer email and the raw webhook. */
+  normalizedPayload: jsonb("normalized_payload").$type<Record<string, unknown>>(),
+  payloadVersion: integer("payload_version"),
   attempts: integer("attempts").notNull().default(0),
   nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
   processedAt: timestamp("processed_at", { withTimezone: true }),
@@ -884,6 +896,7 @@ export const emailSendingBudgets = pgTable("email_sending_budgets", {
   /** Granted allowance for the current window. Raised on upgrade, lowered on downgrade. */
   grantedMonthly: integer("granted_monthly"),
   grantedDaily: integer("granted_daily"),
+  grantedTier: text("granted_tier"),
   grantedReason: text("granted_reason"),
   grantedAt: timestamp("granted_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

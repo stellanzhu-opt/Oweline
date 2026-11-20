@@ -28,6 +28,8 @@ test.describe("public surface", () => {
   test("audit page is publicly reachable", async ({ page }) => {
     const response = await page.goto("/audit");
     expect(response?.status()).toBe(200);
+    await page.locator('a[href="/audit/report/demo"]').click();
+    await expect(page.getByText("Demo report · sample data")).toBeVisible();
   });
 
   test("language switch flips the document language", async ({ page, context }) => {
@@ -44,6 +46,25 @@ test.describe("public surface", () => {
 
 test.describe("demo workspace", () => {
   test.use({ storageState: "e2e/.auth/demo.json" });
+
+  test("profile saves a display name and links to account security", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/dashboard/settings/profile");
+    const name = page.getByLabel("Display name");
+    const original = await name.inputValue();
+    await expect(page.getByTestId("profile-email")).toBeVisible();
+    await name.fill("Test account display name");
+    await page.getByRole("button", { name: "Save display name" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Profile saved." })).toBeVisible();
+    await page.reload();
+    await expect(name).toHaveValue("Test account display name");
+    await name.fill(original);
+    await page.getByRole("button", { name: "Save display name" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Profile saved." })).toBeVisible();
+    await page.getByRole("navigation", { name: "Settings navigation" })
+      .getByRole("link", { name: "Account security", exact: true }).click();
+    await expect(page.getByRole("button", { name: /update password|set password/i })).toBeVisible();
+  });
 
   test("dashboard renders recovery metrics", async ({ page }) => {
     await page.goto("/dashboard");
@@ -69,7 +90,7 @@ test.describe("demo workspace", () => {
     await expect(page.getByRole("heading", { name: "Connect your Stripe account" })).toBeVisible();
     await expect(page.locator("#byo-api-key")).toBeVisible();
     await expect(page.locator("#byo-webhook-secret")).toBeVisible();
-    await expect(page.getByText(/\/api\/webhooks\/stripe\/connect\//)).toBeVisible();
+    await expect(page.getByText(/\/api\/webhooks\/stripe\/connect\//).first()).toBeVisible();
   });
 
   test("settings rejects a full secret key before any network call", async ({ page }) => {

@@ -66,6 +66,15 @@ export function connectionUrl(env: Record<string, string | undefined> = process.
   return url.replace(credentials[0], `${credentials[1]}:${encodeURIComponent(password)}${credentials[2]}`);
 }
 
+/** Explicit local stores let E2E runs avoid the developer's working database. */
+export function embeddedDataDirectory(env: Record<string, string | undefined> = process.env): string {
+  if (env.PGLITE_DATA_DIR?.trim()) {
+    if (env.NODE_ENV === "production") throw new Error("PGLITE_DATA_DIR is restricted to local tests.");
+    return path.resolve(env.PGLITE_DATA_DIR.trim());
+  }
+  return path.join(process.cwd(), ".pgdata");
+}
+
 function createDb(): ChargetDb {
   if (databaseMode() === "postgres") {
     const url = connectionUrl() as string;
@@ -74,7 +83,7 @@ function createDb(): ChargetDb {
     const client = postgres(url, { prepare: false, max: poolSize() });
     return drizzlePostgres(client, { schema }) as unknown as ChargetDb;
   }
-  const client = new PGlite(path.join(process.cwd(), ".pgdata"));
+  const client = new PGlite(embeddedDataDirectory());
   return drizzlePglite(client, { schema });
 }
 

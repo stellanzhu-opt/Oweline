@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
+import type { DbExecutor } from '@/db/executor';
 import { emailBudgetRecipients, emailSendingBudgets, emailSendingGrants } from "@/db/schema";
 import { proratedMonthlyIncrement } from "@/lib/billing/proration";
 import { normalizeEmail } from "@/lib/security/identity";
@@ -80,16 +81,18 @@ export async function reserveSendingBudget(input: {
       trial_unique_recipients: number;
       granted_monthly: number | null;
       granted_daily: number | null;
+      granted_tier: string | null;
     };
     const monthlyUsed = row.monthly_period === periods.monthly ? Number(row.monthly_used) : 0;
     const dailyUsed = row.daily_period === periods.daily ? Number(row.daily_used) : 0;
     // The granted allowance is what this window may actually send. A stored
     // grant wins; a new window (month or day rolled over) falls back to the
     // tier limit, so an upgrade never survives into the next month.
-    const grantedMonthly = row.monthly_period === periods.monthly
+    const sameTier = row.granted_tier === input.tierId;
+    const grantedMonthly = sameTier && row.monthly_period === periods.monthly
       ? (row.granted_monthly === null || row.granted_monthly === undefined ? limits.monthly : Number(row.granted_monthly))
       : limits.monthly;
-    const grantedDaily = row.daily_period === periods.daily
+    const grantedDaily = sameTier && row.daily_period === periods.daily
       ? (row.granted_daily === null || row.granted_daily === undefined ? limits.daily : Number(row.granted_daily))
       : limits.daily;
     const trialUnique = Number(row.trial_unique_recipients);
@@ -122,6 +125,9 @@ export async function reserveSendingBudget(input: {
       monthlyUsed: monthlyUsed + 1,
       dailyPeriod: periods.daily,
       dailyUsed: dailyUsed + 1,
+      grantedMonthly,
+      grantedDaily,
+      grantedTier: input.tierId,
       trialTotalUsed: limits.trialTotal !== null ? trialTotal + 1 : Number(row.trial_total_used),
       trialUniqueRecipients: newTrialRecipient ? trialUnique + 1 : trialUnique,
       updatedAt: now,
@@ -244,13 +250,14 @@ export async function grantSendingBudget(input: {
   fromTierId?: "starter" | "growth" | "scale" | "trial" | "read_only" | null;
   reference?: string | null;
   now?: Date;
-}): Promise<GrantResult> {
+}, executor?: DbExecutor): Promise<GrantResult> {
+  if (!executor) return db.transaction((tx) => grantSendingBudget(input, tx));
   const limits = sendingBudgetLimits(input.tierId);
   if (!limits) return { monthly: 0, daily: 0, granted: 0 };
   const now = input.now ?? new Date();
   const periods = periodKeys(now);
 
-  return db.transaction(async (tx) => {
+  const tx = executor;
     await tx.insert(emailSendingBudgets).values({
       orgId: input.orgId,
       monthlyPeriod: periods.monthly,
@@ -265,13 +272,25 @@ export async function grantSendingBudget(input: {
     const row = rowsOf(locked)[0] as {
       monthly_period: string;
       daily_period: string;
+      monthly_used: number;
+      daily_used: number;
       granted_monthly: number | null;
       granted_daily: number | null;
     };
     const sameMonth = row.monthly_period === periods.monthly;
     const sameDay = row.daily_period === periods.daily;
-    const currentMonthly = sameMonth && row.granted_monthly !== null ? Number(row.granted_monthly) : limits.monthly;
+    const currentMonthly = sameMonth && row.granted_monthly !== null ? Number(row.granted_monthly)
+      : input.kind === 'trial' ? sendingBudgetLimits('trial')!.monthly : limits.monthly;
     const currentDaily = sameDay && row.granted_daily !== null ? Number(row.granted_daily) : limits.daily;
+
+    // The counter lock serializes both event replays and distinct delivery ids.
+    if (input.reference) {
+      const [previous] = await tx.select({ id: emailSendingGrants.id }).from(emailSendingGrants).where(and(
+        eq(emailSendingGrants.orgId, input.orgId), eq(emailSendingGrants.source, input.kind),
+        eq(emailSendingGrants.reference, input.reference), eq(emailSendingGrants.counter, 'monthly'),
+      )).limit(1);
+      if (previous) return { monthly: currentMonthly, daily: currentDaily, granted: 0 };
+    }
 
     const decision = sendingGrantDecision({
       kind: input.kind,
@@ -288,14 +307,17 @@ export async function grantSendingBudget(input: {
     await tx.update(emailSendingBudgets).set({
       monthlyPeriod: periods.monthly,
       dailyPeriod: periods.daily,
+      monthlyUsed: sameMonth ? Number(row.monthly_used) : 0,
+      dailyUsed: sameDay ? Number(row.daily_used) : 0,
       grantedMonthly: monthly,
       grantedDaily: daily,
+      grantedTier: input.tierId,
       grantedReason: input.kind,
       grantedAt: now,
       updatedAt: now,
     }).where(sql`email_sending_budgets.org_id = ${input.orgId}`);
 
-    if (granted !== 0 || input.kind === "tier_start") {
+    if (granted !== 0 || input.kind === "tier_start" || input.reference) {
       await tx.insert(emailSendingGrants).values({
         orgId: input.orgId,
         counter: "monthly",
@@ -305,5 +327,4 @@ export async function grantSendingBudget(input: {
       });
     }
     return { monthly, daily, granted };
-  });
 }

@@ -80,11 +80,15 @@ export async function resolveEffectiveTier(userId: string, now = new Date()): Pr
     if (last) return tierFromSegment(last);
   }
   // Operator grants only fill gaps: they never replace what a customer paid for.
+  const legacy = windows.length === 0
+    ? resolvePlanRow(row, now, { isDemo: userId === DEMO_USER_ID })
+    : null;
+  if (legacy && ['starter', 'growth', 'scale'].includes(legacy.id)) return legacy;
   const grant = await activeAdminPlanGrant(userId, now);
   if (grant) return TIERS[grant.tier] ?? READ_ONLY_TIER;
   if (active) return tierFromSegment(active);
   if (windows.length > 0) return READ_ONLY_TIER;
-  return resolvePlanRow(row, now, { isDemo: userId === DEMO_USER_ID });
+  return legacy ?? READ_ONLY_TIER;
 }
 
 /** Resolve the effective tier for a user (lazily downgrades expired trials). */

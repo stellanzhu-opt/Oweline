@@ -21,6 +21,24 @@ export interface HealthSummary {
   expiresAt?: string;
 }
 
+export const DEMO_HEALTH_SUMMARY: HealthSummary = {
+  windowDays: 90,
+  invoiceCount: 32,
+  outstandingTotalCents: 420000,
+  overdueTotalCents: 275000,
+  aging: [
+    { label: "0–30 days", totalCents: 150000, count: 3 },
+    { label: "31–60 days", totalCents: 90000, count: 2 },
+    { label: "61+ days", totalCents: 35000, count: 1 },
+  ],
+  failureCount: 12,
+  failureTotalCents: 460000,
+  resolvedCount: 8,
+  stripeAutoCount: 5,
+  ourFlowCount: 3,
+  stripeAutoRatio: 5 / 8,
+};
+
 export async function computeHealthSummary(orgId: string, windowDays = 90): Promise<HealthSummary> {
   const cutoff = new Date(Date.now() - windowDays * 86_400_000);
   const connections = await db

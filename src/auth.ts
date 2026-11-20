@@ -115,6 +115,7 @@ const providers: NonNullable<NextAuthConfig["providers"]> = [
       email: { label: "Email", type: "email" },
       password: { label: "Password", type: "password" },
       preauthToken: { label: "Preauthorization", type: "text" },
+      turnstileToken: { label: "Bot verification", type: "text" },
     },
     async authorize(creds) {
       const db = await getReadyDb();
@@ -131,7 +132,10 @@ const providers: NonNullable<NextAuthConfig["providers"]> = [
       } else {
         if (!email || !password) return null;
         const identity = await getRequestIdentity();
-        const authenticated = await authenticateCredentials(email, password, identity);
+        const authenticated = await authenticateCredentials(email, password, {
+          ...identity,
+          turnstileToken: String(creds?.turnstileToken ?? ""),
+        });
         if (!authenticated || authenticated.mfaEnabled) return null;
         userId = authenticated.id;
       }

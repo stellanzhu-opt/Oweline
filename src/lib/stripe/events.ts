@@ -1,4 +1,4 @@
-import { and, eq, desc, sql, inArray, gte } from "drizzle-orm";
+import { and, eq, desc, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
   invoices, paymentFailures, dunningEvents, dunningRules, stripeEvents, plansBilling, stripeConnections, checkoutSessions,
@@ -10,6 +10,7 @@ import { notifyOrg } from "@/lib/notify/dispatch";
 import { enqueueWebhookEvent } from "@/lib/webhooks/dispatch";
 import { isProtectedAdminPlan } from "@/lib/plans/access-policy";
 import { recordSecurityEvent } from "@/lib/security/events";
+import { settleTerminalInvoice } from "./terminal-invoice";
 
 /** Days between our dunning send and payment for the recovery to count as ours. */
 export const ATTRIBUTION_WINDOW_DAYS = 14;
@@ -232,11 +233,13 @@ async function processStripeEvent(event: StripeEventInput): Promise<EventResult>
       if (!(await eventMatchesConnection(event, inv.connectionId))) {
         return { ok: true, handled: event.type, detail: "ignored: account mismatch" };
       }
+      const transitions = obj.status_transitions as { paid_at?: number } | undefined;
+      const paidAt = transitions?.paid_at ? new Date(transitions.paid_at * 1000) : inv.paidAt ?? new Date();
       await db
         .update(invoices)
         .set({
           status: "paid",
-          paidAt: new Date(),
+          paidAt,
           amountDue: typeof obj.amount_due === "number" ? obj.amount_due : inv.amountDue,
           amountPaid: typeof obj.amount_paid === "number" ? obj.amount_paid : inv.amountDue,
           amountRemaining: 0,
@@ -245,21 +248,7 @@ async function processStripeEvent(event: StripeEventInput): Promise<EventResult>
       // Attribute recovery: our_flow only if a dunning email was sent within the
       // attribution window before payment; otherwise stripe_auto. Prevents claiming
       // invoices the customer would have paid anyway.
-      const attrCutoff = new Date(Date.now() - ATTRIBUTION_WINDOW_DAYS * 86_400_000);
-      const [sentEvent] = await db
-        .select({ id: dunningEvents.id })
-        .from(dunningEvents)
-        .where(and(
-          eq(dunningEvents.invoiceId, inv.id),
-          eq(dunningEvents.status, "sent"),
-          gte(dunningEvents.sentAt, attrCutoff),
-        ))
-        .limit(1);
-      const resolution = sentEvent ? "our_flow" : "stripe_auto";
-      await db
-        .update(paymentFailures)
-        .set({ resolvedAt: new Date(), resolution })
-        .where(and(eq(paymentFailures.invoiceId, inv.id), sql`${paymentFailures.resolvedAt} is null`));
+      const resolution = await settleTerminalInvoice(inv.id, "paid", paidAt);
       // Path B: recovery win notification to the paying user
       {
         const [conn] = await db.select({ orgId: stripeConnections.orgId }).from(stripeConnections).where(eq(stripeConnections.id, inv.connectionId)).limit(1);
@@ -286,7 +275,15 @@ async function processStripeEvent(event: StripeEventInput): Promise<EventResult>
       if (!(await eventMatchesConnection(event, inv.connectionId))) {
         return { ok: true, handled: event.type, detail: "ignored: account mismatch" };
       }
-      const declineCode = typeof obj.decline_code === "string" ? obj.decline_code : null;
+      let declineCode = event.source === "mock" && typeof obj.decline_code === "string" ? obj.decline_code : null;
+      if (event.source !== "mock") {
+        const [conn] = await db.select().from(stripeConnections).where(eq(stripeConnections.id, inv.connectionId)).limit(1);
+        if (!conn) return { ok: false, detail: "unknown connection" };
+        const { connectionClient } = await import("./live");
+        const { invoicePaymentContext } = await import("./payment-context");
+        const { stripe, requestOptions } = connectionClient(conn);
+        declineCode = (await invoicePaymentContext(stripe, inv.stripeInvoiceId, requestOptions)).declineCode;
+      }
       await db.update(invoices).set({
         amountDue: typeof obj.amount_due === "number" ? obj.amount_due : inv.amountDue,
         amountRemaining: typeof obj.amount_remaining === "number" ? obj.amount_remaining : inv.amountRemaining,
@@ -326,6 +323,7 @@ async function processStripeEvent(event: StripeEventInput): Promise<EventResult>
       }
       const status = event.type === "invoice.voided" ? "void" : "uncollectible";
       await db.update(invoices).set({ status }).where(eq(invoices.id, inv.id));
+      await settleTerminalInvoice(inv.id, status, null);
       await db
         .update(dunningEvents)
         .set({ status: "skipped", cancelReason: `invoice_${status}`, lockedUntil: null })
@@ -337,7 +335,17 @@ async function processStripeEvent(event: StripeEventInput): Promise<EventResult>
     }
     case "charge.dispute.created": {
       const invoiceRaw = obj.invoice as string | { id?: string } | undefined;
-      const invId = typeof invoiceRaw === "string" ? invoiceRaw : invoiceRaw?.id ?? null;
+      let invId = typeof invoiceRaw === "string" ? invoiceRaw : invoiceRaw?.id ?? null;
+      if (!invId && event.source !== "mock") {
+        const [conn] = await db.select().from(stripeConnections).where(event.boundConnectionId
+          ? eq(stripeConnections.id, event.boundConnectionId)
+          : eq(stripeConnections.stripeAccountId, event.account)).limit(1);
+        if (!conn) return { ok: false, detail: "unknown connection" };
+        const { connectionClient } = await import("./live");
+        const { disputeInvoiceId } = await import("./payment-context");
+        const { stripe, requestOptions } = connectionClient(conn);
+        invId = await disputeInvoiceId(stripe, obj, requestOptions);
+      }
       if (!invId) return { ok: true, handled: event.type, detail: "ignored: missing invoice ref" };
       const [disputedInv] = await db.select({ id: invoices.id, connectionId: invoices.connectionId }).from(invoices).where(eq(invoices.stripeInvoiceId, invId)).limit(1);
       if (!disputedInv) return { ok: false, detail: "unknown invoice" };

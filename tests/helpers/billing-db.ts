@@ -4,6 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as schema from "@/db/schema";
+import postgres from "postgres";
+import { drizzle as drizzlePostgres } from "drizzle-orm/postgres-js";
+import { randomUUID } from "node:crypto";
 
 /**
  * A throwaway PostgreSQL database for the billing lifecycle tests.
@@ -21,6 +24,9 @@ export interface BillingTestDb {
 }
 
 export async function createBillingTestDb(): Promise<BillingTestDb> {
+  // PG concurrency runs use only an explicitly named, loopback test database.
+  // Every suite owns a random schema; never migrate or drop the public schema.
+  if (process.env.TEST_DATABASE_URL) return createPostgresTestDb(process.env.TEST_DATABASE_URL);
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "oweline-billing-"));
   const client = new PGlite(dataDir);
   const migrationDir = path.join(process.cwd(), "drizzle");
@@ -42,6 +48,56 @@ export async function createBillingTestDb(): Promise<BillingTestDb> {
       fs.rmSync(dataDir, { recursive: true, force: true });
     },
   };
+}
+
+export function validateTestDatabaseUrl(raw: string): string {
+  const url = new URL(raw);
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)
+    || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    || !/^[a-z0-9_]+_test$/.test(url.pathname.slice(1))) {
+    throw new Error('TEST_DATABASE_URL must target a loopback database whose name ends in _test.');
+  }
+  if (process.env.DATABASE_URL) {
+    const production = new URL(process.env.DATABASE_URL);
+    if (url.host === production.host && url.pathname === production.pathname) {
+      throw new Error('TEST_DATABASE_URL must not target DATABASE_URL.');
+    }
+  }
+  return raw;
+}
+
+async function createPostgresTestDb(raw: string): Promise<BillingTestDb> {
+  const url = validateTestDatabaseUrl(raw);
+  const namespace = `billing_test_${randomUUID().replaceAll('-', '')}`;
+  const admin = postgres(url, { prepare: false, max: 1 });
+  const client = postgres(url, { prepare: false, max: 6, connection: { search_path: namespace } });
+  const holder = globalThis as unknown as { __chargetDb?: unknown };
+  try {
+    await admin.unsafe(`create schema "${namespace}"`);
+    const files = fs.readdirSync(path.join(process.cwd(), 'drizzle')).filter((file) => file.endsWith('.sql')).sort();
+    for (const file of files) {
+      // Historical migrations explicitly qualify public; redirect those exact
+      // identifiers to this suite's schema without touching the source files.
+      const migration = fs.readFileSync(path.join(process.cwd(), 'drizzle', file), 'utf8')
+        .replaceAll('"public".', `"${namespace}".`).replaceAll('public.', `${namespace}.`);
+      for (const statement of migration.split('--> statement-breakpoint')) {
+        if (statement.trim()) await client.unsafe(statement);
+      }
+    }
+    const testDb = drizzlePostgres(client, { schema }) as unknown as BillingTestDb['db'];
+    holder.__chargetDb = testDb;
+    return { db: testDb, cleanup: async () => {
+      holder.__chargetDb = undefined;
+      await client.end();
+      await admin.unsafe(`drop schema "${namespace}" cascade`);
+      await admin.end();
+    } };
+  } catch (error) {
+    await client.end();
+    await admin.unsafe(`drop schema if exists "${namespace}" cascade`);
+    await admin.end();
+    throw error;
+  }
 }
 
 export const TEST_USER_ID = "00000000-0000-4000-8000-00000000aa01";

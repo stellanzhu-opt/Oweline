@@ -28,8 +28,8 @@ describe("runtime plan isolation", () => {
   it("limits existing sender resources after a downgrade", () => {
     const identity = read("src/lib/email/sending-identity.ts");
     const identityService = read("src/lib/email/identity-service.ts");
-    expect(identity).toContain("selectResourcesWithinPlan");
-    expect(identityService).toContain("selectResourcesWithinPlan");
+    expect(identity).toContain("selectRetainedResources");
+    expect(identityService).toContain("selectRetainedResources");
     expect(identity).toContain("maxSendingDomains");
     expect(identity).toContain("maxMailboxConnections");
     expect(identity).toContain("maxReplyToAddresses");

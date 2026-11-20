@@ -94,6 +94,8 @@ export const en = {
   "nav.rules": "Rules",
   "nav.settings": "Settings",
   "nav.billing": "Billing",
+  "nav.profile": "Profile",
+  "nav.security": "Account security",
   "nav.outbox": "Email Outbox",
 
   // ── overview ──
@@ -605,7 +607,7 @@ export const en = {
   "bl.fOnboarding": "Assisted onboarding (30 min)",
   "bl.fScaleReview": "Dedicated contact + quarterly review",
   "bl.fScaleDpa": "DPA & security questionnaire support",
-  "bl.fRulesUnlimited": "Unlimited custom rules",
+  "bl.fRulesUnlimited": "Up to 8 rules per failure category",
   "bl.fBasicContact": "Billing contact CC",
   "bl.fAdvRouting": "Advanced recipient routing (multiple AP contacts)",
   "bl.fDelegation": "Gradual auto-send delegation",
@@ -790,6 +792,8 @@ export const zh: Record<DictKey, string> = {
   "nav.rules": "规则",
   "nav.settings": "设置",
   "nav.billing": "订阅",
+  "nav.profile": "个人资料",
+  "nav.security": "账号安全",
   "nav.outbox": "邮件发件箱",
 
   // ── overview ──
@@ -1300,7 +1304,7 @@ export const zh: Record<DictKey, string> = {
   "bl.fOnboarding": "协助入驻（30 分钟）",
   "bl.fScaleReview": "专属对接人 + 季度复盘",
   "bl.fScaleDpa": "DPA 与安全问卷支持",
-  "bl.fRulesUnlimited": "不限量自定义规则",
+  "bl.fRulesUnlimited": "每个失败类别最多 8 条规则",
   "bl.fBasicContact": "账单联系人抄送",
   "bl.fAdvRouting": "高级收件人路由（多个 AP 联系人）",
   "bl.fDelegation": "渐进自动放权",

@@ -15,10 +15,12 @@ export function canAddStripeConnection(input: {
 
 export function selectResourcesWithinPlan<
   T extends { id: string; createdAt: Date | string; isDefault?: boolean | null },
->(resources: T[], maxResources: number): T[] {
+>(resources: T[], maxResources: number, retained: ReadonlySet<string> = new Set()): T[] {
   if (!Number.isFinite(maxResources) || maxResources <= 0) return [];
   return [...resources]
     .sort((left, right) => {
+      const retentionDelta = Number(retained.has(right.id)) - Number(retained.has(left.id));
+      if (retentionDelta !== 0) return retentionDelta;
       const defaultDelta = Number(Boolean(right.isDefault)) - Number(Boolean(left.isDefault));
       if (defaultDelta !== 0) return defaultDelta;
       const timeDelta = new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime();

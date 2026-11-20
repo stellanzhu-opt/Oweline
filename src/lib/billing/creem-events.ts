@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { lockBillingUser, type DbExecutor } from "@/db/executor";
 import {
   billingChangeRequests,
   billingTransactions,
@@ -11,6 +12,7 @@ import {
 } from "@/db/schema";
 import { catalogEntryFromProductId } from "./creem";
 import { CATALOG } from "./catalog";
+import { firstLongTermPayment } from "./refund";
 import { TIERS } from "@/lib/plans/gating";
 import { enforceTierRuleLimits } from "@/lib/plans/rule-cap";
 import { normalizeEmail } from "@/lib/security/identity";
@@ -151,22 +153,25 @@ export function mapCreemEvent(event: CreemEventInput): BillingIntent {
     case "refund.created":
     case "refund.created.v2": {
       const tx = event.object as Record<string, unknown>;
+      const nested = tx.transaction as Record<string, unknown> | undefined;
+      const rawAmount = nested?.refunded_amount ?? tx.refund_amount ?? tx.amount;
       const transactionId =
+        typeof nested?.id === "string" ? nested.id :
         typeof tx.transaction_id === "string"
           ? tx.transaction_id
           : typeof tx.id === "string"
             ? tx.id
             : null;
       const amount =
-        typeof tx.amount === "number"
-          ? tx.amount
-          : typeof tx.amount === "string"
-            ? Number(tx.amount)
+        typeof rawAmount === "number"
+          ? rawAmount
+          : typeof rawAmount === "string"
+            ? Number(rawAmount)
             : null;
       return {
         kind: "refund",
         transactionId,
-        amountCents: Number.isFinite(amount) ? amount : null,
+        amountCents: amount !== null && Number.isSafeInteger(amount) && amount > 0 ? amount : null,
         object: tx,
       };
     }
@@ -178,8 +183,8 @@ export function mapCreemEvent(event: CreemEventInput): BillingIntent {
   }
 }
 
-async function resolveBillingRow(intent: Extract<BillingIntent, { kind: "sync" }>) {
-  let [row] = await db
+async function resolveBillingRow(intent: Extract<BillingIntent, { kind: "sync" }>, executor: DbExecutor) {
+  let [row] = await executor
     .select()
     .from(plansBilling)
     .where(eq(plansBilling.stripeSubscriptionId, intent.subscriptionId))
@@ -192,7 +197,7 @@ async function resolveBillingRow(intent: Extract<BillingIntent, { kind: "sync" }
   // concurrent buyers share products and that would cross tenant boundaries.
   let userId: string | null = intent.metadataUserId;
   if (!userId && intent.customerEmail) {
-    const [user] = await db
+    const [user] = await executor
       .select({ id: users.id })
       .from(users)
       .where(eq(users.emailNormalized, normalizeEmail(intent.customerEmail)))
@@ -201,16 +206,21 @@ async function resolveBillingRow(intent: Extract<BillingIntent, { kind: "sync" }
   }
   if (!userId) return { row: null, ledger: null };
 
-  [row] = await db.select().from(plansBilling).where(eq(plansBilling.userId, userId)).limit(1);
+  [row] = await executor.select().from(plansBilling).where(eq(plansBilling.userId, userId)).limit(1);
   if (!row) return { row: null, ledger: null };
+  const attemptId = intent.snapshot.checkoutAttemptId;
+  if (attemptId && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(attemptId)) {
+    return { row: null, ledger: null };
+  }
 
-  const [ledger] = await db
+  const [ledger] = await executor
     .select()
     .from(checkoutSessions)
     .where(and(
       eq(checkoutSessions.userId, userId),
       eq(checkoutSessions.priceId, intent.productId),
       inArray(checkoutSessions.status, ["reserved", "open", "completed"]),
+      attemptId ? eq(checkoutSessions.id, attemptId) : undefined,
     ))
     .orderBy(desc(checkoutSessions.createdAt))
     .limit(1);
@@ -222,8 +232,8 @@ async function recordTransaction(input: {
   subscriptionId: string | null;
   transaction: CreemTransactionRef;
   type?: "payment" | "refund" | "dispute";
-}): Promise<void> {
-  await db
+}, executor: DbExecutor): Promise<void> {
+  await executor
     .insert(billingTransactions)
     .values({
       userId: input.userId,
@@ -240,6 +250,8 @@ async function recordTransaction(input: {
       currency: input.transaction.currency ?? "USD",
       createdAt: input.transaction.createdAt ?? new Date(),
       paidAt: input.transaction.paidAt,
+      periodStart: input.transaction.periodStart,
+      periodEnd: input.transaction.periodEnd,
     })
     .onConflictDoNothing();
 }
@@ -267,10 +279,12 @@ async function mirrorProvider(
     syncState: string;
     lastSuccessfulSyncAt: Date | null;
     catalogVersion: number;
+    replaceBinding: boolean;
   }> = {},
+  executor: DbExecutor = db,
 ): Promise<void> {
   const now = new Date();
-  await db
+  await executor
     .update(plansBilling)
     .set({
       plan: intent.snapshot ? patch.plan ?? row.plan : row.plan,
@@ -279,8 +293,8 @@ async function mirrorProvider(
       // Persist the provider identifiers. Without these the "one
       // subscription per account" guard in checkout.ts cannot see an existing
       // paid subscription and a second checkout could be opened.
-      stripeSubscriptionId: row.stripeSubscriptionId ?? intent.subscriptionId,
-      stripeCustomerId: row.stripeCustomerId ?? intent.customerId,
+      stripeSubscriptionId: patch.replaceBinding ? intent.subscriptionId : row.stripeSubscriptionId ?? intent.subscriptionId,
+      stripeCustomerId: patch.replaceBinding ? intent.customerId : row.stripeCustomerId ?? intent.customerId,
       stripePriceId: intent.productId,
       status: (patch.status ?? intent.status) as NonNullable<typeof plansBilling.$inferSelect["status"]>,
       currentPeriodEnd: patch.currentPeriodEnd ?? intent.currentPeriodEnd,
@@ -310,27 +324,27 @@ async function mirrorProvider(
  * per-category cap and Stripe connections over the plan limit are disabled
  * or locked, never deleted.
  */
-async function enforceLimits(userId: string, tierId: string): Promise<void> {
+async function enforceLimits(userId: string, tierId: string, executor: DbExecutor): Promise<void> {
   const tier = TIERS[tierId as "starter" | "growth" | "scale"];
   if (!tier) return;
-  const orgId = await orgIdForOwner(userId);
+  const orgId = await orgIdForOwner(userId, executor);
   if (orgId) {
     // Locks follow the plan: an upgrade releases them, a downgrade applies
     // the ones that no longer fit.
-    await clearPlanLocks(orgId);
-    await applyDowngradeLocks({ orgId, tier });
+    await clearPlanLocks(orgId, executor);
+    await applyDowngradeLocks({ orgId, tier }, executor);
   }
-  const disabled = await enforceTierRuleLimits(userId, tier);
-  const connectionsChanged = await enforceTierStripeConnections(userId, tier.maxStripeConnections);
+  const disabled = await enforceTierRuleLimits(userId, tier, executor);
+  const connectionsChanged = await enforceTierStripeConnections(userId, tier.maxStripeConnections, executor);
   if (disabled > 0) {
-    await db.insert(securityEvents).values({
+    await executor.insert(securityEvents).values({
       userId,
       type: "billing.rules_disabled_on_downgrade",
       metadata: { plan: tierId, disabled },
     });
   }
   if (connectionsChanged > 0) {
-    await db.insert(securityEvents).values({
+    await executor.insert(securityEvents).values({
       userId,
       type: "billing.stripe_connections_reconciled",
       metadata: { plan: tierId, changed: connectionsChanged },
@@ -339,8 +353,8 @@ async function enforceLimits(userId: string, tierId: string): Promise<void> {
 }
 
 /** Resolves the organization that owns a billing account. */
-async function orgIdForOwner(ownerUserId: string): Promise<string | null> {
-  const [row] = await db
+async function orgIdForOwner(ownerUserId: string, executor: DbExecutor): Promise<string | null> {
+  const [row] = await executor
     .select({ id: orgs.id })
     .from(orgs)
     .where(eq(orgs.ownerUserId, ownerUserId))
@@ -365,8 +379,8 @@ async function grantPaidWindow(input: {
   periodEnd: Date | null;
   paidAt: Date;
   transactionId: string | null;
-}): Promise<"granted" | "extended" | "unchanged"> {
-  const windows = await listEntitlementWindows(input.userId);
+}, executor: DbExecutor): Promise<"granted" | "extended" | "unchanged"> {
+  const windows = await listEntitlementWindows(input.userId, executor);
   const from = input.periodStart ?? input.paidAt;
   const until = input.periodEnd ?? null;
   const active = pickActiveSegment(windows, input.paidAt);
@@ -380,7 +394,7 @@ async function grantPaidWindow(input: {
       validUntil: until,
       source: "payment",
       reference: input.transactionId,
-    });
+    }, executor);
     return "granted";
   }
   if (active.source === "trial" || active.tier !== input.tier) {
@@ -393,7 +407,7 @@ async function grantPaidWindow(input: {
       validUntil: until,
       source: "payment",
       reference: input.transactionId,
-    });
+    }, executor);
     return "granted";
   }
   if (until && active.validUntil && until.getTime() > active.validUntil.getTime()) {
@@ -406,7 +420,7 @@ async function grantPaidWindow(input: {
       validUntil: until,
       source: "payment",
       reference: input.transactionId,
-    });
+    }, executor);
     return "extended";
   }
   return "unchanged";
@@ -421,13 +435,13 @@ async function handleProductChange(input: {
   intent: Extract<BillingIntent, { kind: "sync" }>;
   tier: string;
   cycle: string;
-}): Promise<{ ok: boolean; detail: string }> {
+}, executor: DbExecutor): Promise<{ ok: boolean; detail: string }> {
   const { row, intent, tier, cycle } = input;
-  const open = await getOpenChangeRequest(row.userId);
+  const open = await getOpenChangeRequest(row.userId, executor);
   const match = open && open.toProductId === intent.productId ? open : null;
 
   if (!match) {
-    await db.insert(securityEvents).values({
+    await executor.insert(securityEvents).values({
       userId: row.userId,
       type: "billing.external_provider_change",
       metadata: {
@@ -436,15 +450,15 @@ async function handleProductChange(input: {
         newProductId: intent.productId,
       },
     });
-    await mirrorProvider(row, intent, { syncState: "external_change" });
+    await mirrorProvider(row, intent, { syncState: "external_change" }, executor);
     return { ok: true, detail: "external_change" };
   }
 
   if (match.kind === "upgrade") {
     // The provider already points at the new product. The higher tier still
     // waits for a matching paid transaction.
-    await mirrorProvider(row, intent, { syncState: "awaiting_payment" });
-    const applied = await tryApplyUpgrade({ row, intent, requestId: match.id, tier, cycle });
+    await mirrorProvider(row, intent, { syncState: "awaiting_payment" }, executor);
+    const applied = await tryApplyUpgrade({ row, intent, requestId: match.id, tier, cycle }, executor);
     if (applied) return { ok: true, detail: "upgrade_applied" };
     return { ok: true, detail: "upgrade_awaiting_payment" };
   }
@@ -452,9 +466,9 @@ async function handleProductChange(input: {
   // Downgrade or cycle change: the provider is prepared for the new product
   // at the end of the period. Entitlements stay exactly where they are until
   // the effective date.
-  await mirrorProvider(row, intent, { syncState: "synced" });
+  await mirrorProvider(row, intent, { syncState: "synced" }, executor);
   if (match.status === "scheduled") {
-    await transitionChangeRequest(match.id, "provider_prepared");
+    await transitionChangeRequest(match.id, "provider_prepared", {}, executor);
   }
   return { ok: true, detail: "scheduled_prepared" };
 }
@@ -469,9 +483,9 @@ async function tryApplyUpgrade(input: {
   requestId: string;
   tier: string;
   cycle: string;
-}): Promise<boolean> {
+}, executor: DbExecutor): Promise<boolean> {
   const { row, intent, requestId, tier, cycle } = input;
-  const request = await db
+  const request = await executor
     .select()
     .from(billingChangeRequests)
     .where(eq(billingChangeRequests.id, requestId))
@@ -485,7 +499,7 @@ async function tryApplyUpgrade(input: {
     intent.eventType === "subscription.paid" ||
     (tx && tx.paidCents !== null && tx.paidCents > 0);
   if (!paidEvidence || !tx) {
-    await transitionChangeRequest(requestId, "awaiting_payment", { lastError: "awaiting_payment_evidence" });
+    await transitionChangeRequest(requestId, "awaiting_payment", { lastError: "awaiting_payment_evidence" }, executor);
     return false;
   }
   const createdAt = tx.createdAt ?? new Date();
@@ -500,7 +514,12 @@ async function tryApplyUpgrade(input: {
     userId: row.userId,
     subscriptionId: intent.subscriptionId,
     transaction: tx,
-  });
+  }, executor);
+  const [payment] = await executor.select().from(billingTransactions)
+    .where(and(eq(billingTransactions.provider, "creem"), eq(billingTransactions.transactionId, tx.id))).limit(1);
+  if (payment?.userId !== row.userId || payment.subscriptionId !== intent.subscriptionId
+    || payment.status === "refunded" || payment.status === "chargeback"
+    || (payment.paidCents > 0 && payment.refundedCents >= payment.paidCents)) return false;
 
   const paidAt = tx.paidAt ?? createdAt;
   const result = await grantPaidWindow({
@@ -512,10 +531,10 @@ async function tryApplyUpgrade(input: {
     periodEnd: intent.snapshot.periodEnd,
     paidAt,
     transactionId: tx.id,
-  });
+  }, executor);
   if (result === "unchanged") return false;
 
-  await db
+  await executor
     .update(plansBilling)
     .set({
       entitlementTier: tier,
@@ -528,8 +547,8 @@ async function tryApplyUpgrade(input: {
     })
     .where(eq(plansBilling.id, row.id));
 
-  await enforceLimits(row.userId, tier);
-  const orgId = await orgIdForOwner(row.userId);
+  await enforceLimits(row.userId, tier, executor);
+  const orgId = await orgIdForOwner(row.userId, executor);
   if (orgId) {
     await grantSendingBudget({
       orgId,
@@ -537,27 +556,32 @@ async function tryApplyUpgrade(input: {
       tierId: tier as "starter" | "growth" | "scale",
       fromTierId: (req.fromTier as "starter" | "growth" | "scale" | null) ?? null,
       reference: tx.id,
-    });
+    }, executor);
   }
-  await transitionChangeRequest(requestId, "applied", { appliedAt: new Date() });
+  await transitionChangeRequest(requestId, "applied", { appliedAt: new Date() }, executor);
+  await replayPendingRefunds(tx.id, executor);
   return true;
 }
 
-async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>): Promise<{ ok: boolean; detail: string }> {
+async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>, executor: DbExecutor): Promise<{ ok: boolean; detail: string }> {
   // The product id alone decides tier and cycle. An unknown product can never
   // grant access, and a price that does not match the catalog is treated as a
   // tampering signal rather than a billing error.
   const entry = catalogEntryFromProductId(intent.productId);
-  const { row, ledger } = await resolveBillingRow(intent);
+  const { row, ledger } = await resolveBillingRow(intent, executor);
   if (!row) return { ok: false, detail: "unknown_billing_row" };
+  await lockBillingUser(executor, row.userId);
+  if (!row.stripeSubscriptionId && intent.snapshot.checkoutAttemptId && !ledger) {
+    return { ok: false, detail: "unknown_checkout_session" };
+  }
 
-  const [owner] = await db
+  const [owner] = await executor
     .select({ role: users.role })
     .from(users)
     .where(eq(users.id, row.userId))
     .limit(1);
   if (isProtectedAdminPlan(owner?.role)) {
-    await db.insert(securityEvents).values({
+    await executor.insert(securityEvents).values({
       userId: row.userId,
       type: "billing.admin_plan_protected",
       metadata: {
@@ -572,7 +596,7 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>)
     if (row.billingSource === "contract") {
       // Contract products (Scale) are granted by a signed contract, never by a
       // self-serve change. Mirror the billing fact and stop there.
-      await mirrorProvider(row, intent);
+      await mirrorProvider(row, intent, {}, executor);
       return { ok: true, detail: "contract_product" };
     }
     return { ok: false, detail: "unknown_product" };
@@ -582,10 +606,8 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>)
   if (intent.productPrice !== null && intent.productPrice !== expectedPrice) {
     return { ok: false, detail: "product_price_mismatch" };
   }
-  if (row.stripeCustomerId && row.stripeCustomerId !== intent.customerId) {
-    return { ok: false, detail: "stored_customer_mismatch" };
-  }
   if (ledger && ledger.userId !== row.userId) return { ok: false, detail: "billing_user_mismatch" };
+  let replaceBinding = false;
   if (row.stripeSubscriptionId && row.stripeSubscriptionId !== intent.subscriptionId) {
     // A different subscription id is only allowed when the stored one has
     // actually ended. Anything else would let a second live subscription be
@@ -597,32 +619,57 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>)
       || (row.cancelAtPeriodEnd
         && row.currentPeriodEnd
         && row.currentPeriodEnd.getTime() <= Date.now());
-    if (!storedEnded) return { ok: false, detail: "duplicate_subscription" };
+    const [previouslyBound] = await executor.select({ id: billingTransactions.id }).from(billingTransactions)
+      .where(and(eq(billingTransactions.provider, "creem"), eq(billingTransactions.subscriptionId, intent.subscriptionId)))
+      .limit(1);
+    if (previouslyBound) return { ok: true, detail: "historical_subscription" };
+    if (!storedEnded || ledger?.status !== "completed" || !intent.customerId
+      || ledger.id !== intent.snapshot.checkoutAttemptId
+      || intent.metadataUserId !== row.userId
+      || (row.currentPeriodEnd && ledger.createdAt < row.currentPeriodEnd)
+      || (ledger.stripeCustomerId && ledger.stripeCustomerId !== intent.customerId)) {
+      return { ok: false, detail: "duplicate_subscription" };
+    }
+    await executor.update(checkoutSessions).set({ stripeCustomerId: intent.customerId })
+      .where(eq(checkoutSessions.id, ledger.id));
+    replaceBinding = true;
+  } else if (row.stripeCustomerId && row.stripeCustomerId !== intent.customerId) {
+    return { ok: false, detail: "stored_customer_mismatch" };
   }
 
   const productChanged = !!row.stripePriceId && row.stripePriceId !== intent.productId;
-  if (productChanged) {
-    return await handleProductChange({ row, intent, tier: entry.tier, cycle: entry.cycle });
+  const pending = await getOpenChangeRequest(row.userId, executor);
+  if (!replaceBinding && (productChanged || (pending?.kind === "upgrade" && pending.toProductId === intent.productId))) {
+    return await handleProductChange({ row, intent, tier: entry.tier, cycle: entry.cycle }, executor);
   }
 
   await mirrorProvider(row, intent, {
+    replaceBinding,
     plan: entry.tier,
     billingCycle: entry.cycle,
     billingSource: "creem",
     status: intent.status,
-  });
+  }, executor);
 
-  const isPaidEvent = intent.eventType === "subscription.paid";
   const tx = intent.snapshot.lastTransaction;
-  if (isPaidEvent || (tx && (tx.paidCents ?? 0) > 0)) {
+  if (tx && (tx.paidCents ?? 0) > 0) {
     if (tx) {
       await recordTransaction({
         userId: row.userId,
         subscriptionId: intent.subscriptionId,
         transaction: tx,
-      });
+      }, executor);
+      const [payment] = await executor.select().from(billingTransactions)
+        .where(and(eq(billingTransactions.provider, "creem"), eq(billingTransactions.transactionId, tx.id))).limit(1);
+      if (payment?.userId !== row.userId || payment.subscriptionId !== intent.subscriptionId) {
+        throw new Error("Billing transaction ownership mismatch");
+      }
+      if (payment.status === "refunded" || payment.status === "chargeback"
+        || (payment.paidCents > 0 && payment.refundedCents >= payment.paidCents)) {
+        return { ok: true, detail: "refunded_payment_ignored" };
+      }
     }
-    const windows = await listEntitlementWindows(row.userId);
+    const windows = await listEntitlementWindows(row.userId, executor);
     const active = pickActiveSegment(windows, new Date());
     const coversLaterPeriod =
       !!intent.snapshot.periodEnd &&
@@ -637,9 +684,9 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>)
         periodEnd: intent.snapshot.periodEnd,
         paidAt,
         transactionId: tx?.id ?? null,
-      });
+      }, executor);
       if (result !== "unchanged") {
-        await db
+        await executor
           .update(plansBilling)
           .set({
             entitlementTier: entry.tier,
@@ -648,8 +695,8 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>)
             paidThrough: intent.snapshot.periodEnd,
           })
           .where(eq(plansBilling.id, row.id));
-        await enforceLimits(row.userId, entry.tier);
-        const changedOrgId = await orgIdForOwner(row.userId);
+        await enforceLimits(row.userId, entry.tier, executor);
+        const changedOrgId = await orgIdForOwner(row.userId, executor);
         if (changedOrgId) {
           // A trial that converts keeps the room it already had this month.
           // Every other tier change starts the new window from the tier limit.
@@ -659,11 +706,22 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>)
             kind: previous?.source === "trial" ? "trial" : "tier_start",
             tierId: entry.tier as "starter" | "growth" | "scale",
             reference: tx?.id ?? null,
-          });
+          }, executor);
         }
       }
     }
+    if (replaceBinding && pending && row.pendingRequestId === pending.id
+      && pending.toProductId === intent.productId && pending.effectiveAt && pending.effectiveAt <= new Date()
+      && (pending.kind === "downgrade" || pending.kind === "cycle_change")) {
+      const applied = await transitionChangeRequest(pending.id, "applied", { appliedAt: new Date() }, executor);
+      if (applied.ok) {
+        await executor.update(plansBilling).set({
+          pendingTier: null, pendingCycle: null, pendingKind: null, pendingEffectiveAt: null, pendingRequestId: null,
+        }).where(and(eq(plansBilling.id, row.id), eq(plansBilling.pendingRequestId, pending.id)));
+      }
+    }
   }
+  if (tx) await replayPendingRefunds(tx.id, executor);
 
   return { ok: true, detail: `synced ${row.userId}` };
 }
@@ -674,9 +732,10 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>)
  */
 async function applyRefundIntent(
   intent: Extract<BillingIntent, { kind: "refund" }>,
+  executor: DbExecutor,
 ): Promise<{ ok: boolean; detail: string }> {
   if (!intent.transactionId) return { ok: true, detail: "refund_without_transaction" };
-  const [tx] = await db
+  const [tx] = await executor
     .select()
     .from(billingTransactions)
     .where(and(eq(billingTransactions.provider, "creem"), eq(billingTransactions.transactionId, intent.transactionId)))
@@ -684,39 +743,50 @@ async function applyRefundIntent(
   if (!tx) {
     // The payment has not been mirrored yet. Record the refund so the next
     // transaction sync can reconcile it.
-    await db.insert(securityEvents).values({
+    await executor.insert(securityEvents).values({
       type: "billing.refund_unmatched",
       metadata: { transactionId: intent.transactionId, amountCents: intent.amountCents },
     });
     return { ok: true, detail: "refund_unmatched" };
   }
-  const refunded = intent.amountCents ?? tx.refundedCents ?? 0;
+  await lockBillingUser(executor, tx.userId);
+  const refunded = Math.max(intent.amountCents ?? 0, tx.refundedCents ?? 0);
   const paid = tx.paidCents ?? 0;
   const full = paid > 0 && refunded >= paid;
-  await db
+  await executor
     .update(billingTransactions)
     .set({ refundedCents: refunded, status: full ? "refunded" : "partially_refunded", type: "refund" })
     .where(eq(billingTransactions.id, tx.id));
   if (!full) {
-    await db.insert(securityEvents).values({
+    await executor.insert(securityEvents).values({
       userId: tx.userId,
       type: "billing.refund_partial",
       metadata: { transactionId: intent.transactionId, refunded, paid },
     });
     return { ok: true, detail: "refund_partial" };
   }
+  const firstTerm = await firstLongTermPayment(tx.userId, executor);
+  if (firstTerm?.transactionId === tx.transactionId) {
+    await executor.update(plansBilling).set({ firstTermRefundUsedAt: new Date() }).where(and(
+      eq(plansBilling.userId, tx.userId), isNull(plansBilling.firstTermRefundUsedAt),
+    ));
+  }
+  const request = await getOpenChangeRequest(tx.userId, executor);
+  if (request?.kind === "refund" && request.subscriptionId === tx.subscriptionId) {
+    await transitionChangeRequest(request.id, "applied", { appliedAt: new Date() }, executor);
+  }
   // Full refund: the paid window ends at the refund moment.
-  const windows = await listEntitlementWindows(tx.userId);
+  const windows = await listEntitlementWindows(tx.userId, executor);
   const active = pickActiveSegment(windows, new Date());
-  if (active && active.reference === tx.transactionId) {
+  if (windows.some((window) => window.reference === tx.transactionId)) {
     // The window that this payment bought is truncated at the refund
     // moment: the customer keeps what they paid for up to now and nothing
     // after it. Opening a replacement window would leave the refunded
     // window in force.
     await truncateEntitlementWindow(tx.userId, new Date(), {
       reference: tx.transactionId,
-    });
-    await db
+    }, executor);
+    if (active?.reference === tx.transactionId) await executor
       .update(plansBilling)
       .set({ syncState: "refunded" })
       .where(eq(plansBilling.userId, tx.userId));
@@ -731,23 +801,26 @@ async function applyRefundIntent(
  */
 async function applyDisputeIntent(
   intent: Extract<BillingIntent, { kind: "dispute" }>,
+  executor: DbExecutor,
 ): Promise<{ ok: boolean; detail: string }> {
   const subscriptionId =
-    typeof (intent.object as Record<string, unknown>).subscription_id === "string"
+    typeof (intent.object.subscription as { id?: unknown } | undefined)?.id === "string"
+      ? String((intent.object.subscription as { id: string }).id)
+      : typeof (intent.object as Record<string, unknown>).subscription_id === "string"
       ? String((intent.object as Record<string, unknown>).subscription_id)
       : null;
-  await db.insert(securityEvents).values({
+  await executor.insert(securityEvents).values({
     type: "billing.dispute_opened",
     metadata: { subscriptionId },
   });
   if (subscriptionId) {
-    const [row] = await db
+    const [row] = await executor
       .select({ userId: plansBilling.userId })
       .from(plansBilling)
       .where(eq(plansBilling.stripeSubscriptionId, subscriptionId))
       .limit(1);
     if (row) {
-      await db
+      await executor
         .update(plansBilling)
         .set({ billingHold: true, syncState: "conflict" })
         .where(eq(plansBilling.userId, row.userId));
@@ -756,16 +829,36 @@ async function applyDisputeIntent(
   return { ok: true, detail: "dispute_applied" };
 }
 
+async function replayPendingRefunds(transactionId: string, executor: DbExecutor): Promise<void> {
+  const pending = await executor.select().from(providerEvents).where(and(
+    eq(providerEvents.provider, "creem"),
+    eq(providerEvents.status, "awaiting_transaction"),
+    isNull(providerEvents.processedAt),
+    sql`${providerEvents.normalizedPayload}->>'transactionId' = ${transactionId}`,
+  )).orderBy(providerEvents.createdAt);
+  for (const event of pending) {
+    const amount = event.normalizedPayload?.amountCents;
+    const result = await applyRefundIntent({
+      kind: "refund", transactionId, amountCents: typeof amount === "number" ? amount : null, object: {},
+    }, executor);
+    if (result.ok && result.detail !== "refund_unmatched") {
+      await executor.update(providerEvents).set({ status: "processed", processedAt: new Date() })
+        .where(eq(providerEvents.id, event.id));
+    }
+  }
+}
+
 async function applyCheckoutCompleted(
   intent: Extract<BillingIntent, { kind: "checkout_completed" }>,
+  executor: DbExecutor,
 ): Promise<{ ok: boolean; detail: string }> {
-  const [ledger] = await db
+  const [ledger] = await executor
     .select()
     .from(checkoutSessions)
     .where(eq(checkoutSessions.sessionId, intent.checkoutId))
     .limit(1);
   if (!ledger) return { ok: false, detail: "unknown_checkout_session" };
-  await db.update(checkoutSessions)
+  await executor.update(checkoutSessions)
     .set({ status: "completed" })
     .where(eq(checkoutSessions.id, ledger.id));
   return { ok: true, detail: "ledger_completed" };
@@ -781,7 +874,10 @@ export async function syncCreemSubscriptionSnapshot(
 ): Promise<{ ok: boolean; detail: string }> {
   const intent = mapCreemEvent({ id: "snapshot", eventType: "subscription.update", object });
   if (intent.kind !== "sync") return { ok: false, detail: "malformed_subscription" };
-  return applySyncIntent(intent);
+  return db.transaction(async (tx) => {
+    await lockCreemProjection(tx);
+    return applySyncIntent(intent, tx);
+  });
 }
 
 /**
@@ -793,6 +889,10 @@ export async function syncCreemSubscriptionSnapshot(
  * id, entitlement reference) close the cross-id duplicate path.
  */
 const creemEventLocks = new Map<string, Promise<void>>();
+
+async function lockCreemProjection(executor: DbExecutor): Promise<void> {
+  await executor.execute(sql`select pg_advisory_xact_lock(hashtext('oweline:creem:projection'))`);
+}
 
 async function withCreemEventLock<T>(eventId: string, task: () => Promise<T>): Promise<T> {
   while (creemEventLocks.has(eventId)) await creemEventLocks.get(eventId);
@@ -808,7 +908,7 @@ async function withCreemEventLock<T>(eventId: string, task: () => Promise<T>): P
 }
 
 export async function handleCreemEvent(event: CreemEventInput): Promise<EventResult> {
-  return withCreemEventLock(event.id, () => handleCreemEventUnlocked(event));
+  return withCreemEventLock(event.id, () => db.transaction((tx) => handleCreemEventUnlocked(event, tx)));
 }
 
 /**
@@ -835,20 +935,22 @@ function isStaleCreemMarker(
   return Date.now() - new Date(row.createdAt).getTime() > creemEventStaleMs();
 }
 
-async function handleCreemEventUnlocked(event: CreemEventInput): Promise<EventResult> {
-  const [duplicate] = await db
-    .select({ processedAt: providerEvents.processedAt, createdAt: providerEvents.createdAt })
+async function handleCreemEventUnlocked(event: CreemEventInput, executor: DbExecutor): Promise<EventResult> {
+  await lockCreemProjection(executor);
+  const [duplicate] = await executor
+    .select({ processedAt: providerEvents.processedAt, createdAt: providerEvents.createdAt, status: providerEvents.status })
     .from(providerEvents)
     .where(and(eq(providerEvents.provider, "creem"), eq(providerEvents.providerEventId, event.id)))
     .limit(1);
   if (duplicate) {
     if (duplicate.processedAt) return { ok: true, duplicate: true, handled: "duplicate" };
+    if (duplicate.status === "awaiting_transaction") return { ok: true, duplicate: true, handled: "duplicate" };
     if (!isStaleCreemMarker(duplicate)) {
       // A crashed attempt that is still inside the reclaim window; Creem retries later.
       return { ok: false, handled: "processing" };
     }
     // Reclaim the dead marker, otherwise the event stays blocked forever.
-    await db.delete(providerEvents).where(and(
+    await executor.delete(providerEvents).where(and(
       eq(providerEvents.provider, "creem"),
       eq(providerEvents.providerEventId, event.id),
       isNull(providerEvents.processedAt),
@@ -857,7 +959,7 @@ async function handleCreemEventUnlocked(event: CreemEventInput): Promise<EventRe
 
   let markerId: string | null = null;
   for (let attempt = 0; attempt < 2 && !markerId; attempt++) {
-    const inserted = await db
+    const inserted = await executor
       .insert(providerEvents)
       .values({ provider: "creem", providerEventId: event.id, type: event.eventType })
       .onConflictDoNothing()
@@ -867,14 +969,14 @@ async function handleCreemEventUnlocked(event: CreemEventInput): Promise<EventRe
       break;
     }
     // The durable Creem index rejected the insert: another delivery holds the marker.
-    const [existing] = await db
+    const [existing] = await executor
       .select({ processedAt: providerEvents.processedAt, createdAt: providerEvents.createdAt })
       .from(providerEvents)
       .where(and(eq(providerEvents.provider, "creem"), eq(providerEvents.providerEventId, event.id)))
       .limit(1);
     if (existing?.processedAt) return { ok: true, duplicate: true, handled: "duplicate" };
     if (!isStaleCreemMarker(existing)) return { ok: false, handled: "processing" };
-    await db.delete(providerEvents).where(and(
+    await executor.delete(providerEvents).where(and(
       eq(providerEvents.provider, "creem"),
       eq(providerEvents.providerEventId, event.id),
       isNull(providerEvents.processedAt),
@@ -887,23 +989,23 @@ async function handleCreemEventUnlocked(event: CreemEventInput): Promise<EventRe
     let ok = true;
     let detail: string = intent.kind;
     if (intent.kind === "sync") {
-      const applied = await applySyncIntent(intent);
+      const applied = await applySyncIntent(intent, executor);
       ok = applied.ok;
       detail = applied.detail;
     } else if (intent.kind === "checkout_completed") {
-      const applied = await applyCheckoutCompleted(intent);
+      const applied = await applyCheckoutCompleted(intent, executor);
       ok = applied.ok;
       detail = applied.detail;
     } else if (intent.kind === "refund") {
-      const applied = await applyRefundIntent(intent);
+      const applied = await applyRefundIntent(intent, executor);
       ok = applied.ok;
       detail = applied.detail;
     } else if (intent.kind === "dispute") {
-      const applied = await applyDisputeIntent(intent);
+      const applied = await applyDisputeIntent(intent, executor);
       ok = applied.ok;
       detail = applied.detail;
     } else if (intent.kind === "security_log") {
-      await db.insert(securityEvents).values({
+      await executor.insert(securityEvents).values({
         type: `creem.${intent.eventType}`,
         metadata: { providerEventId: event.id },
       });
@@ -920,7 +1022,7 @@ async function handleCreemEventUnlocked(event: CreemEventInput): Promise<EventRe
       || detail === "duplicate_subscription"
       || detail === "stored_customer_mismatch";
     if (!ok && suspicious) {
-      await db.insert(securityEvents).values({
+      await executor.insert(securityEvents).values({
         type: "billing.creem_sync_rejected",
         metadata: {
           providerEventId: event.id,
@@ -930,19 +1032,25 @@ async function handleCreemEventUnlocked(event: CreemEventInput): Promise<EventRe
         },
       });
     }
-    if (ok) {
-      await db.update(providerEvents)
-        .set({ processedAt: new Date() })
+    if (ok && intent.kind === "refund" && detail === "refund_unmatched") {
+      await executor.update(providerEvents).set({
+        status: "awaiting_transaction",
+        payloadVersion: 1,
+        normalizedPayload: { transactionId: intent.transactionId, amountCents: intent.amountCents },
+      }).where(eq(providerEvents.id, markerId));
+    } else if (ok) {
+      await executor.update(providerEvents)
+        .set({ status: "processed", processedAt: new Date() })
         .where(and(eq(providerEvents.provider, "creem"), eq(providerEvents.providerEventId, event.id)));
     } else {
       // Release this marker so Creem's retry can heal a transient failure.
       // Only this delivery's marker row is removed.
-      await db.delete(providerEvents).where(eq(providerEvents.id, markerId));
+      await executor.delete(providerEvents).where(eq(providerEvents.id, markerId));
     }
     return { ok, handled: intent.kind, detail };
   } catch (error) {
     // Release this marker so Creem's retry can heal a transient failure.
-    await db.delete(providerEvents).where(eq(providerEvents.id, markerId));
+    await executor.delete(providerEvents).where(eq(providerEvents.id, markerId));
     throw error;
   }
 }

@@ -8,6 +8,8 @@ export type SecurityEventType =
   | "email.verified"
   | "password.reset.requested"
   | "password.reset.completed"
+  | "password.changed"
+  | "account.profile_updated"
   | "mfa.enabled"
   | "mfa.disabled"
   | "mfa.failed"

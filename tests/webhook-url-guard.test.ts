@@ -18,6 +18,10 @@ describe("isForbiddenIp", () => {
     expect(isForbiddenIp("::ffff:10.0.0.1")).toBe(true);
   });
 
+  it("fails closed for scoped IPv6 addresses instead of throwing", () => {
+    expect(isForbiddenIp("fe80::1%lo")).toBe(true);
+  });
+
   it("allows public addresses", () => {
     expect(isForbiddenIp("93.184.216.34")).toBe(false);
     expect(isForbiddenIp("2606:2800:220:1::1")).toBe(false);
@@ -29,6 +33,8 @@ describe("validateWebhookUrl", () => {
     expect(await validateWebhookUrl("https://hooks.example.com/path", publicDns)).toEqual({
       ok: true,
       url: "https://hooks.example.com/path",
+      address: "93.184.216.34",
+      family: 4,
     });
   });
 
@@ -65,5 +71,26 @@ describe("validateWebhookUrl", () => {
 
   it("rejects malformed input", async () => {
     expect(await validateWebhookUrl("not a url", publicDns)).toEqual({ ok: false, reason: "invalid_url" });
+  });
+
+  it("normalizes bracketed IPv6 literals and rejects mapped private IPv4", async () => {
+    expect(await validateWebhookUrl("https://[::ffff:127.0.0.1]/x", publicDns)).toEqual({ ok: false, reason: "private_address" });
+    expect(await validateWebhookUrl("https://[2606:2800:220:1::1]/x", privateDns)).toMatchObject({
+      ok: true,
+      address: "2606:2800:220:1::1",
+      family: 6,
+    });
+  });
+
+  it("rejects mixed public/private DNS answers", async () => {
+    expect(await validateWebhookUrl("https://mixed.example.com/x", async () => [
+      { address: "93.184.216.34" }, { address: "127.0.0.1" },
+    ])).toEqual({ ok: false, reason: "private_address" });
+  });
+
+  it("prefers a validated IPv4 address when a dual-stack host lists IPv6 first", async () => {
+    expect(await validateWebhookUrl("https://dual.example.com/x", async () => [
+      { address: "2606:2800:220:1::1" }, { address: "93.184.216.34" },
+    ])).toMatchObject({ ok: true, address: "93.184.216.34", family: 4 });
   });
 });

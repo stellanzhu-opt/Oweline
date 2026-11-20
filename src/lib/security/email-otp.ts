@@ -94,13 +94,22 @@ export type ChallengeVerdict =
 export async function verifyEmailChallenge(input: {
   challengeId: string;
   code: string;
+  purpose: OtpPurpose;
+  userId?: string;
+  emailNorm?: string;
 }): Promise<ChallengeVerdict> {
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select()
       .from(authChallenges)
-      .where(eq(authChallenges.id, input.challengeId))
-      .limit(1);
+      .where(and(
+        eq(authChallenges.id, input.challengeId),
+        eq(authChallenges.purpose, input.purpose),
+        input.userId ? eq(authChallenges.userId, input.userId) : undefined,
+        input.emailNorm ? eq(authChallenges.emailNorm, input.emailNorm) : undefined,
+      ))
+      .limit(1)
+      .for("update");
     if (!row) return { ok: false, reason: "not_found" } as const;
     if (row.consumedAt) return { ok: false, reason: "consumed" } as const;
     if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: "expired" } as const;

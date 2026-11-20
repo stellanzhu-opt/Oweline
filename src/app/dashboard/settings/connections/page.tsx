@@ -136,6 +136,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                     )}
                   </div>
                   <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{row.stripeAccountId ?? "—"}</p>
+                  <code className="mt-1 block break-all text-[11px] text-muted-foreground">{`${appUrl}/api/webhooks/stripe/connect/${row.id}`}</code>
                   <p className="text-[11px] text-muted-foreground">
                     {t("st.lastSync")}: {row.lastSyncAt ? new Date(row.lastSyncAt).toLocaleString() : t("common.never")}
                     {" · "}
@@ -165,10 +166,10 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
             </form>
           )}
 
-          <div className="rounded-lg border border-dashed border-input bg-muted p-4 text-xs text-muted-foreground">
+          {!hasActiveConn && <div className="rounded-lg border border-dashed border-input bg-muted p-4 text-xs text-muted-foreground">
             <p className="font-medium text-foreground">{t("st.webhookTitle")}</p>
             <code className="mt-1 block break-all font-mono">{webhookUrl}</code>
-          </div>
+          </div>}
         </CardContent>
       </Card>
 
@@ -179,7 +180,9 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
         </CardHeader>
         <CardContent>
           <form action={runBackfillAction}>
-            {conn?.id && <input type="hidden" name="connectionId" value={conn.id} />}
+            <select name="connectionId" defaultValue={conn?.id} aria-label={lang === "zh" ? "Stripe 连接" : "Stripe connection"} className="mr-2 rounded border border-border bg-background p-2 text-sm">
+              {conns.filter(isUsableActiveConnection).map((item) => <option key={item.id} value={item.id}>{item.label ?? item.stripeAccountId}</option>)}
+            </select>
             <Button type="submit" variant="outline" disabled={!hasActiveConn}>{t("bf.importBtn")}</Button>
           </form>
         </CardContent>

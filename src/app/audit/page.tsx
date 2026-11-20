@@ -1,8 +1,5 @@
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, ScanSearch, Share2, ShieldCheck } from "lucide-react";
-import { runAuditAction } from "@/app/actions";
-import { getReadyDb } from "@/db";
-import { getDemoOrg } from "@/lib/audit";
 import { getStripeMode } from "@/lib/stripe/provider";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
@@ -16,9 +13,7 @@ export const metadata = { title: "Free receivables health check", description: "
 const AUDIT_ERRORS = ["oauth_unavailable", "oauth_state", "oauth_failed", "rate_limited"] as const;
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  await getReadyDb();
   const sp = await searchParams;
-  const org = await getDemoOrg();
   const lang = await getLang();
   const t = createT(lang);
   const mode = getStripeMode();
@@ -49,16 +44,16 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             <Card className="border-primary/20 shadow-xl">
               <CardHeader>
                 <div className="flex items-start justify-between gap-4">
-                  <div><CardTitle className="text-lg">{t("audit.cardTitle")}</CardTitle><CardDescription className="mt-2">{org ? t("audit.descReady") : t("audit.descInit")}</CardDescription></div>
+                  <div><CardTitle className="text-lg">{t("audit.cardTitle")}</CardTitle><CardDescription className="mt-2">{t("audit.descReady")}</CardDescription></div>
                   <ThemeToggle label={lang === "zh" ? "切换明暗主题" : "Toggle light and dark theme"} />
                 </div>
               </CardHeader>
               <CardContent>
                 {errKey && <p className="mb-4 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">{t(errKey)}</p>}
-                <form action={runAuditAction} className="flex flex-wrap gap-3">
-                  <Button type="submit" size="xl" disabled={!org}>{t("audit.submit")}<ArrowRight /></Button>
+                <div className="flex flex-wrap gap-3">
+                  <Link href="/audit/report/demo"><Button size="xl">{t("audit.submit")}<ArrowRight /></Button></Link>
                   {mode === "live" && <a href="/api/audit/oauth/start"><Button type="button" size="xl" variant="outline">{t("audit.liveBtn")}</Button></a>}
-                </form>
+                </div>
                 {mode === "live" && <p className="mt-3 text-xs text-muted-foreground">{t("audit.liveNote")}</p>}
                 <ul className="mt-6 space-y-2.5 text-sm text-muted-foreground">
                   {[t("audit.b1"), t("audit.b2"), t("audit.b3")].map((item) => <li key={item} className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />{item.replace(/^•\s*/, "")}</li>)}

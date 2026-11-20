@@ -1,7 +1,8 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { orgs, stripeConnections } from "@/db/schema";
-import { selectResourcesWithinPlan } from "./access-policy";
+import { selectRetainedResources } from "./retained-resources";
+import type { DbExecutor } from "@/db/executor";
 
 const PLAN_CONNECTION_LOCK = "plan_stripe_connection_limit";
 
@@ -13,15 +14,16 @@ const PLAN_CONNECTION_LOCK = "plan_stripe_connection_limit";
 export async function enforceTierStripeConnections(
   ownerUserId: string,
   maxConnections: number,
+  executor: DbExecutor = db,
 ): Promise<number> {
-  const [org] = await db
+  const [org] = await executor
     .select({ id: orgs.id })
     .from(orgs)
     .where(eq(orgs.ownerUserId, ownerUserId))
     .limit(1);
   if (!org) return 0;
 
-  const connections = await db
+  const connections = await executor
     .select({
       id: stripeConnections.id,
       createdAt: stripeConnections.createdAt,
@@ -34,19 +36,19 @@ export async function enforceTierStripeConnections(
       isNotNull(stripeConnections.stripeAccountId),
     ));
   const allowed = new Set(
-    selectResourcesWithinPlan(connections, maxConnections).map((connection) => connection.id),
+    (await selectRetainedResources(connections, maxConnections, org.id, "stripe_connection", executor)).map((connection) => connection.id),
   );
 
   let changed = 0;
   for (const connection of connections) {
     const shouldLock = !allowed.has(connection.id);
-    if (shouldLock && connection.sendLockedReason !== PLAN_CONNECTION_LOCK) {
-      await db.update(stripeConnections)
+    if (shouldLock && !connection.sendLockedReason) {
+      await executor.update(stripeConnections)
         .set({ sendLockedReason: PLAN_CONNECTION_LOCK })
         .where(eq(stripeConnections.id, connection.id));
       changed++;
     } else if (!shouldLock && connection.sendLockedReason === PLAN_CONNECTION_LOCK) {
-      await db.update(stripeConnections)
+      await executor.update(stripeConnections)
         .set({ sendLockedReason: null })
         .where(eq(stripeConnections.id, connection.id));
       changed++;

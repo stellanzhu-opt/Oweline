@@ -18,6 +18,15 @@ describe("toCsv", () => {
     expect(toCsv(["v"], [["line1\nline2"]])).toBe('v\n"line1\nline2"');
   });
 
+  it("keeps carriage returns inside a quoted cell", () => {
+    expect(toCsv(["name"], [["line1\r=1+1"]])).toBe('name\n"line1\r=1+1"');
+  });
+
+  it("neutralizes formulas after leading whitespace and control characters", () => {
+    expect(toCsv(["name"], [["\t=1+1"]])).toBe("name\n'\t=1+1");
+    expect(toCsv(["name"], [["  +1"]])).toBe("name\n'  +1");
+  });
+
   it("renders null/undefined as empty", () => {
     expect(toCsv(["a", "b"], [[null, undefined]])).toBe("a,b\n,");
   });

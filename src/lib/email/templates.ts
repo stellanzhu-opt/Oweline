@@ -1,4 +1,4 @@
-import { formatUsd } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 
 export type Tone = "friendly" | "firm" | "final";
 
@@ -7,6 +7,7 @@ export interface DunningEmailInput {
   customerName: string | null;
   invoiceRef: string;
   amountDueCents: number;
+  currency?: string;
   dueDate: Date;
   hostedUrl: string | null;
   tone: Tone;
@@ -59,7 +60,7 @@ function ctaForCategory(category: string, tone: Tone): string {
   }
 }
 export function buildDunningEmail(input: DunningEmailInput): { subject: string; html: string } {
-  const amount = formatUsd(input.amountDueCents);
+  const amount = formatMoney(input.amountDueCents, input.currency);
   const due = input.dueDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const safeBrandForSubject = input.brandName.replace(/[\r\n]+/g, " ").trim().slice(0, 80) || "your billing team";
   const invoiceRef = input.invoiceRef.replace(/[\r\n]+/g, " ").trim().slice(0, 120);

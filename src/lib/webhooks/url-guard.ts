@@ -25,18 +25,25 @@ export function isForbiddenIp(ip: string): boolean {
     return false;
   }
   if (version === 6) {
-    const normalized = ip.toLowerCase();
-    if (normalized === "::1" || normalized === "::") return true;
-    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true; // unique local
-    if (normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) return true; // link-local
-    if (normalized.startsWith("::ffff:")) return isForbiddenIp(normalized.slice(7)); // IPv4-mapped
-    return false;
+    if (ip.includes("%")) return true; // interface-scoped destinations are never public
+    // URL canonicalization also converts dotted IPv4 mappings to hexadecimal.
+    const normalized = new URL(`https://[${ip}]/`).hostname.slice(1, -1);
+    const mapped = normalized.match(/^::ffff:([\da-f]+):([\da-f]+)$/);
+    if (mapped) {
+      const high = parseInt(mapped[1], 16);
+      const low = parseInt(mapped[2], 16);
+      return isForbiddenIp(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+    }
+    // Only global unicast destinations are eligible. This also excludes
+    // compatible IPv4, multicast, site-local and other special-use ranges.
+    const first = parseInt(normalized.split(":")[0], 16);
+    return first < 0x2000 || first > 0x3fff || Number.isNaN(first);
   }
   return true; // not a valid IP → fail closed
 }
 
 export type UrlGuardResult =
-  | { ok: true; url: string }
+  | { ok: true; url: string; address: string; family: 4 | 6 }
   | { ok: false; reason: "invalid_url" | "https_required" | "credentials_not_allowed" | "host_not_allowed" | "private_address" | "dns_failed" };
 
 export async function validateWebhookUrl(
@@ -53,13 +60,16 @@ export async function validateWebhookUrl(
   if (url.protocol !== "https:") return { ok: false, reason: "https_required" };
   if (url.username || url.password) return { ok: false, reason: "credentials_not_allowed" };
 
-  const hostname = url.hostname.toLowerCase();
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (BLOCKED_HOSTNAMES.has(hostname) || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
     return { ok: false, reason: "host_not_allowed" };
   }
 
-  if (isIP(hostname)) {
-    return isForbiddenIp(hostname) ? { ok: false, reason: "private_address" } : { ok: true, url: url.toString() };
+  const literalFamily = isIP(hostname);
+  if (literalFamily === 4 || literalFamily === 6) {
+    return isForbiddenIp(hostname)
+      ? { ok: false, reason: "private_address" }
+      : { ok: true, url: url.toString(), address: hostname, family: literalFamily };
   }
 
   let addresses: { address: string }[];
@@ -72,5 +82,7 @@ export async function validateWebhookUrl(
   if (addresses.some((entry) => isForbiddenIp(entry.address))) {
     return { ok: false, reason: "private_address" };
   }
-  return { ok: true, url: url.toString() };
+  // The origin may have no IPv6 route even when DNS returns AAAA first.
+  const address = (addresses.find((entry) => isIP(entry.address) === 4) ?? addresses[0]).address;
+  return { ok: true, url: url.toString(), address, family: isIP(address) as 4 | 6 };
 }

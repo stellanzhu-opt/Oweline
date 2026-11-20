@@ -1,4 +1,4 @@
-import { LayoutDashboard, FileText, CheckSquare, SlidersHorizontal, Settings, CreditCard, Mail, LogOut, BookOpen, BarChart3 } from "lucide-react";
+import { LayoutDashboard, FileText, CheckSquare, SlidersHorizontal, Settings, CreditCard, Mail, LogOut, BookOpen, BarChart3, UserRound, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/brand-logo";
 import Link from "next/link";
 import { signOutAction } from "@/app/actions";
@@ -23,6 +23,8 @@ const NAV_WORKSPACE: [string, DictKey, React.ReactNode][] = [
 ];
 
 const NAV_ACCOUNT: [string, DictKey, React.ReactNode][] = [
+  ["/dashboard/settings/profile", "nav.profile", <UserRound key="i" />],
+  ["/dashboard/settings/security", "nav.security", <ShieldCheck key="i" />],
   ["/dashboard/billing", "nav.billing", <CreditCard key="i" />],
   ["/dashboard/settings", "nav.settings", <Settings key="i" />],
 ];

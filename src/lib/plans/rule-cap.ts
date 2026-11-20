@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
+import type { DbExecutor } from '@/db/executor';
 import { dunningRules, orgs } from "@/db/schema";
 import { hasRuleConditions, type RuleConditions } from "@/lib/dunning/segments";
 
@@ -59,15 +60,16 @@ export interface TierRuleLimits {
 export async function enforceTierRuleLimits(
   ownerUserId: string,
   limits: TierRuleLimits,
+  executor: DbExecutor = db,
 ): Promise<number> {
-  const [org] = await db
+  const [org] = await executor
     .select({ id: orgs.id })
     .from(orgs)
     .where(eq(orgs.ownerUserId, ownerUserId))
     .limit(1);
   if (!org) return 0;
 
-  const rules = await db
+  const rules = await executor
     .select({
       id: dunningRules.id,
       category: dunningRules.category,
@@ -93,7 +95,7 @@ export async function enforceTierRuleLimits(
   }
   if (toDisable.size === 0) return 0;
 
-  await db
+  await executor
     .update(dunningRules)
     .set({ enabled: false })
     .where(and(eq(dunningRules.orgId, org.id), inArray(dunningRules.id, [...toDisable.keys()])));
