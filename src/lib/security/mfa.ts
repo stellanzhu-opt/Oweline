@@ -1,12 +1,13 @@
 import crypto from "node:crypto";
 import { OTP } from "otplib";
 import QRCode from "qrcode";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { mfaRecoveryCodes, userMfa, users } from "@/db/schema";
 import { loginChallenges } from "@/db/schema";
 import { decrypt, encrypt, hashToken } from "@/lib/crypto";
 import { newOpaqueToken } from "./auth-tokens";
+import { consumeRateLimit, RATE_LIMITS } from "./rate-limit";
 
 const otp = new OTP({ strategy: "totp" });
 
@@ -41,6 +42,9 @@ export async function getMfaEnrollmentView(userId: string, email: string) {
 }
 
 export async function verifyTotpForUser(userId: string, code: string, minStepExclusive = 0) {
+  const limit = await consumeRateLimit("mfa:user", userId, RATE_LIMITS.mfaUser, { failClosed: true });
+  if (!limit.allowed) return { ok: false as const, reason: "rate_limited" as const };
+  if (!/^\d{6}$/.test(code)) return { ok: false as const, reason: "invalid" as const };
   const [row] = await db.select().from(userMfa).where(eq(userMfa.userId, userId)).limit(1);
   if (!row) return { ok: false as const, reason: "not_configured" as const };
   const secret = decrypt(row.secretEncrypted, `mfa:${userId}`);
@@ -52,13 +56,17 @@ export async function verifyTotpForUser(userId: string, code: string, minStepExc
   });
   const verifiedStep = (result as { timeStep?: number }).timeStep;
   if (result.valid && typeof verifiedStep === "number") {
-    return { ok: true as const, step: verifiedStep };
+    const [consumed] = await db.update(userMfa)
+      .set({ lastUsedStep: verifiedStep })
+      .where(and(
+        eq(userMfa.userId, userId),
+        eq(userMfa.secretEncrypted, row.secretEncrypted),
+        lt(userMfa.lastUsedStep, verifiedStep),
+      ))
+      .returning({ userId: userMfa.userId });
+    if (consumed) return { ok: true as const, step: verifiedStep };
   }
   return { ok: false as const, reason: "invalid" as const };
-}
-
-export async function markMfaStep(userId: string, step: number) {
-  await db.update(userMfa).set({ lastUsedStep: step }).where(eq(userMfa.userId, userId));
 }
 
 export async function enableMfa(userId: string, code: string) {
@@ -66,7 +74,7 @@ export async function enableMfa(userId: string, code: string) {
   if (!result.ok) return false;
   const recoveryCodes = Array.from({ length: 10 }, () => crypto.randomBytes(5).toString("hex").toUpperCase());
   await db.transaction(async (tx) => {
-    await tx.update(userMfa).set({ enabledAt: new Date(), lastUsedStep: result.step }).where(eq(userMfa.userId, userId));
+    await tx.update(userMfa).set({ enabledAt: new Date() }).where(eq(userMfa.userId, userId));
     await tx.update(users).set({ mfaEnabled: true }).where(eq(users.id, userId));
     await tx.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, userId));
     await tx.insert(mfaRecoveryCodes).values(
@@ -113,24 +121,18 @@ export async function createLoginChallenge(userId: string) {
 
 export async function verifyLoginChallenge(token: string, code: string) {
   const [challenge] = await db
-    .select()
-    .from(loginChallenges)
-    .where(eq(loginChallenges.tokenHash, hashToken(token)))
-    .limit(1);
-  if (!challenge || challenge.expiresAt.getTime() <= Date.now() || challenge.attempts >= 5) return null;
-  await db
     .update(loginChallenges)
     .set({ attempts: sql`${loginChallenges.attempts} + 1` })
-    .where(eq(loginChallenges.id, challenge.id));
+    .where(and(
+      eq(loginChallenges.tokenHash, hashToken(token)),
+      gt(loginChallenges.expiresAt, new Date()),
+      lt(loginChallenges.attempts, 5),
+    ))
+    .returning();
+  if (!challenge) return null;
   const totp = await verifyTotpForUser(challenge.userId, code);
-  if (totp.ok) {
-    await markMfaStep(challenge.userId, totp.step);
-    await db.delete(loginChallenges).where(eq(loginChallenges.id, challenge.id));
-    return { userId: challenge.userId, mfaAt: new Date() };
-  }
-  if (await consumeRecoveryCode(challenge.userId, code)) {
-    await db.delete(loginChallenges).where(eq(loginChallenges.id, challenge.id));
-    return { userId: challenge.userId, mfaAt: new Date() };
-  }
-  return null;
+  if (!totp.ok && (totp.reason === "rate_limited" || !(await consumeRecoveryCode(challenge.userId, code)))) return null;
+  const [consumed] = await db.delete(loginChallenges).where(eq(loginChallenges.id, challenge.id))
+    .returning({ id: loginChallenges.id });
+  return consumed ? { userId: challenge.userId, mfaAt: new Date() } : null;
 }

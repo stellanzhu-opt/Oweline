@@ -152,6 +152,7 @@ export async function startSelfServeCheckout(input: {
       metadata: {
         userId: input.userId,
         orgId: input.orgId,
+        checkoutAttemptId: attempt.id,
         tier: input.tier,
         cycle: input.cycle,
       },

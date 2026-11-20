@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { getReadyDb } from "@/db";
 import { formatUsd } from "@/lib/utils";
-import { getAuditReport } from "@/lib/audit";
+import { DEMO_HEALTH_SUMMARY, getAuditReport } from "@/lib/audit";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -22,8 +22,9 @@ const DOT_COLORS = ["bg-chart-1", "bg-chart-2", "bg-chart-3"];
 
 export default async function AuditReportPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  await getReadyDb();
-  const report = await getAuditReport(token);
+  const demo = token === "demo";
+  if (!demo) await getReadyDb();
+  const report = demo ? { summary: DEMO_HEALTH_SUMMARY, expiresAt: null } : await getAuditReport(token);
   if (!report) notFound();
   const s = report.summary;
   const lang = await getLang();
@@ -39,7 +40,7 @@ export default async function AuditReportPage({ params }: { params: Promise<{ to
             <ThemeToggle label={lang === "zh" ? "切换明暗主题" : "Toggle light and dark theme"} />
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            {t("report.expires", { date: report.expiresAt.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") })}
+            {report.expiresAt ? t("report.expires", { date: report.expiresAt.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") }) : lang === "zh" ? "演示报告 · 示例数据" : "Demo report · sample data"}
           </p>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard label={t("report.overdue")} value={formatUsd(s.overdueTotalCents)} tone="text-destructive" />

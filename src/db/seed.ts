@@ -344,6 +344,11 @@ async function runIncrementalMigrations(db: DB) {
     const stmts20 = fs.readFileSync(path.join(process.cwd(), "drizzle", "0020_admin_plan_grants.sql"), "utf8");
     await (db.$client as { exec: (s: string) => Promise<unknown> }).exec(stmts20);
   }
+  const billingReplay = await db.execute(sql`select to_regclass('public.provider_events_creem_retry_idx') as t`);
+  if (!(billingReplay.rows?.[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0021_billing_replay_integrity.sql"), "utf8");
+    await (db.$client as { exec: (statement: string) => Promise<unknown> }).exec(migration);
+  }
 }
 
 async function ensureSchema(db: DB) {

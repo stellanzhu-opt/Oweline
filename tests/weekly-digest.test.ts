@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { bucketAging, isDigestDue } from "@/lib/reports/weekly-digest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/db", () => ({ db: { update: () => { throw new Error("Unexpected database access"); } } }));
+import { bucketAging, isDigestDue, runWeeklyDigestForOrg } from "@/lib/reports/weekly-digest";
 
 const DAY = 86_400_000;
 const now = new Date("2026-06-30T00:00:00.000Z");
+
+it("blocks manual digests before touching storage when business sending is disabled", async () => {
+  const previous = process.env.BUSINESS_SEND_ENABLED;
+  process.env.BUSINESS_SEND_ENABLED = "off";
+  try {
+    expect(await runWeeklyDigestForOrg({ id: "never-query", ownerUserId: "never-query", recoveryDigestEnabled: true, recoveryDigestLastSentAt: null }, now, { force: true })).toBe("skipped");
+  } finally {
+    if (previous === undefined) delete process.env.BUSINESS_SEND_ENABLED;
+    else process.env.BUSINESS_SEND_ENABLED = previous;
+  }
+});
 
 describe("isDigestDue", () => {
   it("is due when never sent", () => {

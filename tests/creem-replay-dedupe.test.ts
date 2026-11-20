@@ -86,7 +86,7 @@ async function providerEventCount(): Promise<number> {
 beforeAll(async () => {
   withCreemProducts();
   testDb = await createBillingTestDb();
-});
+}, 60_000);
 
 afterAll(async () => {
   await testDb.cleanup();

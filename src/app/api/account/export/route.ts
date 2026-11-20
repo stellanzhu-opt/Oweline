@@ -20,6 +20,7 @@ import {
 } from "@/db/schema";
 import { getCurrentUser, hasRecentStepUp } from "@/lib/security/authz";
 import { recordSecurityEvent } from "@/lib/security/events";
+import { exportStripeConnection } from "@/lib/security/account-export";
 
 export const dynamic = "force-dynamic";
 
@@ -95,11 +96,7 @@ export async function GET() {
       timezone: org.timezone,
       createdAt: org.createdAt,
     },
-    connections: connections.map((connection) => {
-      const { accessTokenEncrypted, ...safeConnection } = connection;
-      void accessTokenEncrypted;
-      return safeConnection;
-    }),
+    connections: connections.map(exportStripeConnection),
     customers: customerRows,
     invoices: invoiceRows,
     paymentFailures: failureRows,

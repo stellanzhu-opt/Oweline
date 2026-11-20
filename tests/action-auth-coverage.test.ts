@@ -41,6 +41,8 @@ const ALLOWED_WITHOUT_TENANT_GATE = new Set([
   "enableMfaAction",
   "disableMfaAction",
   "changePasswordAction",
+  "requestPasswordSetupCodeAction",
+  "updateDisplayNameAction",
   "revokeAllSessionsAction",
   "deleteAccountAction",
   // Account-level legal acceptance gate (session-guarded, no tenant data)

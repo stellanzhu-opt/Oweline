@@ -1,10 +1,13 @@
 import Stripe from "stripe";
-import { eq, and } from "drizzle-orm";
+import { eq, and, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { stripeConnections, invoices, customers } from "@/db/schema";
 import type { StripeProvider, HistoricalInvoice } from "./provider";
 import { getAppUrl } from "@/lib/app-url";
 import { decryptCredential, isByoConnection } from "./byo-key";
+import { invoiceDueDate } from "@/lib/dunning/business-safety";
+import { invoicePaymentContext } from "./payment-context";
+import { settleTerminalInvoice } from "./terminal-invoice";
 
 export function getStripe(secretKey = process.env.STRIPE_SECRET_KEY) {
   if (!secretKey) throw new Error("STRIPE_SECRET_KEY is required in live mode");
@@ -78,6 +81,7 @@ export const liveProvider: StripeProvider = {
       const created = status === "open" ? undefined : { gte: Math.floor((Date.now() - 120 * 86_400_000) / 1000) };
       for await (const inv of stripe.invoices.list({ status, created, limit: 100 }, requestOptionsWithToken)) {
       const [existing] = await db.select().from(invoices).where(eq(invoices.stripeInvoiceId, inv.id));
+      if (existing && existing.connectionId !== connectionId) throw new Error("Invoice belongs to a different connection");
       if (!inv.customer) continue;
       const customerIdValue = typeof inv.customer === "string" ? inv.customer : inv.customer.id;
       let customerEmail = inv.customer_email ?? null;
@@ -137,7 +141,7 @@ export const liveProvider: StripeProvider = {
           amountPaid: inv.amount_paid ?? 0,
           currency: inv.currency ?? "usd",
           status: inv.status ?? status,
-          dueDate: new Date((inv.due_date ?? Math.floor(Date.now() / 1000)) * 1000),
+          dueDate: invoiceDueDate(inv),
           hostedUrl: inv.hosted_invoice_url ?? null,
           paidAt: inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : null,
           createdAtStripe: new Date(inv.created * 1000),
@@ -154,7 +158,7 @@ export const liveProvider: StripeProvider = {
             amountPaid: inv.amount_paid ?? 0,
             currency: inv.currency ?? "usd",
             status: inv.status ?? status,
-            dueDate: new Date((inv.due_date ?? Math.floor(Date.now() / 1000)) * 1000),
+            dueDate: invoiceDueDate(inv),
             hostedUrl: inv.hosted_invoice_url ?? null,
             paidAt: inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : null,
             createdAtStripe: new Date(inv.created * 1000),
@@ -162,7 +166,22 @@ export const liveProvider: StripeProvider = {
           .where(eq(invoices.id, existing.id));
         synced++;
       }
+      if (["paid", "void", "uncollectible"].includes(inv.status ?? "")) {
+        const [local] = await db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.connectionId, connectionId), eq(invoices.stripeInvoiceId, inv.id))).limit(1);
+        if (local) await settleTerminalInvoice(local.id, inv.status!, inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : null);
       }
+      }
+    }
+    // Fetch old locally-open debt individually; a recent-created filter alone
+    // misses settlements of old invoices, while a full history scan is unbounded.
+    const oldOpen = await db.select().from(invoices).where(and(eq(invoices.connectionId, connectionId), eq(invoices.status, "open"), lt(invoices.createdAtStripe, new Date(Date.now() - 120 * 86_400_000))));
+    for (const local of oldOpen) {
+      const remote = await stripe.invoices.retrieve(local.stripeInvoiceId, {}, requestOptionsWithToken);
+      if (!["paid", "void", "uncollectible"].includes(remote.status ?? "")) continue;
+      const paidAt = remote.status_transitions?.paid_at ? new Date(remote.status_transitions.paid_at * 1000) : null;
+      await db.update(invoices).set({ status: remote.status!, amountRemaining: remote.amount_remaining, amountPaid: remote.amount_paid, paidAt }).where(and(eq(invoices.id, local.id), eq(invoices.connectionId, connectionId)));
+      await settleTerminalInvoice(local.id, remote.status!, paidAt);
+      synced++;
     }
     await db.update(stripeConnections).set({ lastSyncAt: new Date() }).where(and(eq(stripeConnections.id, connectionId)));
     return { synced };
@@ -172,7 +191,7 @@ export const liveProvider: StripeProvider = {
     if (!conn) return null;
     const { stripe, requestOptions } = connectionClient(conn);
     const invoice = await stripe.invoices.retrieve(invoiceId, {}, requestOptions);
-    const disputeOpen = Boolean((invoice as unknown as { disputed?: boolean }).disputed);
+    const { disputeOpen } = await invoicePaymentContext(stripe, invoiceId, requestOptions);
     return { status: invoice.status ?? "unknown", disputeOpen };
   },
   /**
@@ -203,9 +222,9 @@ export const liveProvider: StripeProvider = {
       }
       if (!email.includes("@")) continue;
       // Prefer the newest payment_attempt failure code embedded on the invoice
-      const invLike = inv as unknown as { last_finalization_error?: { code?: string } };
-      const declineCode = invLike.last_finalization_error?.code
-        ?? (inv.attempt_count && inv.attempt_count > 1 ? "generic_decline" : null);
+      const { declineCode } = inv.attempted && inv.status === "open"
+        ? await invoicePaymentContext(stripe, inv.id, requestOptions)
+        : { declineCode: null };
       out.push({
         stripeInvoiceId: inv.id,
         stripeCustomerId: typeof inv.customer === "string" ? inv.customer : null,

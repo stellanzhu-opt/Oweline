@@ -33,7 +33,7 @@ import { buildUpgradeQuote } from "@/lib/billing/quotes";
 import { catalogEntryFromProductId } from "@/lib/billing/creem";
 import { listChangeRequests, getOpenChangeRequest } from "@/lib/billing/change-requests";
 import { listDowngradeImpact } from "@/lib/billing/resource-locks";
-import { isRefundEligible } from "@/lib/billing/refund";
+import { getRefundEligibility } from "@/lib/billing/refund";
 import { allowedChangeDirections } from "@/lib/billing/change-permissions";
 import { subscriptionCancellable } from "@/lib/billing/cancellation";
 import { checkoutAllowedForUser } from "@/lib/ops-switches";
@@ -122,7 +122,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         .from(invoices)
         .where(and(sql`${invoices.connectionId} in ${connIds}`, sql`${invoices.dunningHeldAt} is not null`))
     : [{ count: 0 }];
-  const refund = isRefundEligible({
+  const refund = await getRefundEligibility(userId, {
     plan: current?.plan ?? null,
     billingCycle: current?.billingCycle ?? null,
     status: current?.status ?? null,

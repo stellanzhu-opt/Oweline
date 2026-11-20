@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { customers, dunningEvents, dunningRules, invoices, orgs, paymentFailures, stripeConnections, users } from "@/db/schema";
 import { sendSystemEmail } from "@/lib/email/system-mail";
@@ -6,6 +6,7 @@ import { notifyOrg } from "@/lib/notify/dispatch";
 import { escapeHtml } from "@/lib/email/templates";
 import { getUserTier, isReadOnly } from "@/lib/plans/plan";
 import { BUSINESS_SENDING_DISABLED, businessSendEnabled } from "@/lib/ops-switches";
+import { formatMoney } from "@/lib/utils";
 
 const DAY = 86_400_000;
 export const DIGEST_INTERVAL_DAYS = 7;
@@ -17,6 +18,7 @@ export interface AgingBuckets {
 }
 
 export interface WeeklyDigest {
+  currency?: string;
   periodStart: Date;
   periodEnd: Date;
   overdueTotalCents: number;
@@ -59,7 +61,7 @@ export function formatDigestSummary(digest: WeeklyDigest, money: (cents: number)
   ].join("\n");
 }
 
-export async function buildWeeklyDigest(orgId: string, now = new Date()): Promise<WeeklyDigest> {
+export async function buildWeeklyDigest(orgId: string, now = new Date(), currency = "usd"): Promise<WeeklyDigest> {
   const periodStart = new Date(now.getTime() - DIGEST_INTERVAL_DAYS * DAY);
   const connIds = (await db
     .select({ id: stripeConnections.id })
@@ -72,18 +74,20 @@ export async function buildWeeklyDigest(orgId: string, now = new Date()): Promis
         .from(invoices)
         .where(and(
           inArray(invoices.connectionId, connIds),
+          eq(invoices.currency, currency),
           eq(invoices.status, "open"),
           lte(invoices.dueDate, now),
         ))
     : [];
   const overdue = bucketAging(
     now,
-    overdueRows.map((row) => ({ dueDate: row.dueDate, amountRemaining: row.amountRemaining || row.amountDue })),
+    overdueRows.map((row) => ({ dueDate: row.dueDate, amountRemaining: row.amountRemaining })),
   );
 
   const resolvedRows = connIds.length
     ? await db
-        .select({
+        .selectDistinctOn([invoices.id], {
+          invoiceId: invoices.id,
           resolution: paymentFailures.resolution,
           amount: sql<number>`coalesce(nullif(${invoices.amountPaid}, 0), ${invoices.amountDue})`,
           customerName: customers.name,
@@ -94,9 +98,12 @@ export async function buildWeeklyDigest(orgId: string, now = new Date()): Promis
         .innerJoin(customers, eq(customers.id, invoices.customerId))
         .where(and(
           inArray(invoices.connectionId, connIds),
+          eq(invoices.currency, currency),
           gte(paymentFailures.resolvedAt, periodStart),
           lte(paymentFailures.resolvedAt, now),
+          inArray(paymentFailures.resolution, ["stripe_auto", "our_flow"]),
         ))
+        .orderBy(invoices.id, desc(paymentFailures.resolvedAt), desc(paymentFailures.id))
     : [];
 
   const recoveredStripeAuto = resolvedRows
@@ -120,10 +127,11 @@ export async function buildWeeklyDigest(orgId: string, now = new Date()): Promis
     ? await db
         .select({ resolvedAt: paymentFailures.resolvedAt, occurredAt: paymentFailures.occurredAt })
         .from(paymentFailures)
-        .where(and(inArray(paymentFailures.connectionId, connIds), gte(paymentFailures.occurredAt, periodStart)))
+        .innerJoin(invoices, eq(invoices.id, paymentFailures.invoiceId))
+        .where(and(inArray(paymentFailures.connectionId, connIds), eq(invoices.currency, currency), or(gte(paymentFailures.occurredAt, periodStart), gte(paymentFailures.resolvedAt, periodStart))))
     : [];
-  const newFailures = failureRows.length;
-  const resolvedFailures = failureRows.filter((row) => row.resolvedAt && row.resolvedAt >= periodStart).length;
+  const newFailures = failureRows.filter((row) => row.occurredAt >= periodStart && row.occurredAt <= now).length;
+  const resolvedFailures = failureRows.filter((row) => row.resolvedAt && row.resolvedAt >= periodStart && row.resolvedAt <= now).length;
 
   const pendingRows = await db
     .select({ id: dunningEvents.id })
@@ -132,6 +140,7 @@ export async function buildWeeklyDigest(orgId: string, now = new Date()): Promis
     .where(and(eq(dunningRules.orgId, orgId), eq(dunningEvents.status, "awaiting_approval")));
 
   return {
+    currency,
     periodStart,
     periodEnd: now,
     overdueTotalCents: overdue.totalCents,
@@ -147,7 +156,7 @@ export async function buildWeeklyDigest(orgId: string, now = new Date()): Promis
 }
 
 export function renderWeeklyDigestEmail(digest: WeeklyDigest): { subject: string; html: string; text: string } {
-  const money = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  const money = (cents: number) => formatMoney(cents, digest.currency ?? "usd");
   const summary = formatDigestSummary(digest, money);
   const top = digest.topCustomers.length
     ? digest.topCustomers.map((c) => `<li>${escapeHtml(c.name)} — ${money(c.amountCents)}</li>`).join("")
@@ -168,6 +177,8 @@ export async function runWeeklyDigestForOrg(org: {
   recoveryDigestEnabled: boolean;
   recoveryDigestLastSentAt: Date | null;
 }, now = new Date(), options: { force?: boolean } = {}): Promise<"sent" | "skipped" | "failed"> {
+  // Both scheduled and manual sends obey the operational kill switch.
+  if (!businessSendEnabled()) return "skipped";
   if (!org.recoveryDigestEnabled) return "skipped";
   if (!options.force && !isDigestDue(org.recoveryDigestLastSentAt, now)) return "skipped";
 
@@ -185,8 +196,10 @@ export async function runWeeklyDigestForOrg(org: {
   if (claimed.length === 0) return "skipped";
 
   try {
-    const digest = await buildWeeklyDigest(org.id, now);
-    const email = renderWeeklyDigestEmail(digest);
+    const currencyRows = await db.selectDistinct({ currency: invoices.currency }).from(invoices).innerJoin(stripeConnections, eq(stripeConnections.id, invoices.connectionId)).where(eq(stripeConnections.orgId, org.id));
+    const digests = await Promise.all((currencyRows.length ? currencyRows : [{ currency: "usd" }]).map(({ currency }) => buildWeeklyDigest(org.id, now, currency)));
+    const rendered = digests.map(renderWeeklyDigestEmail);
+    const email = { subject: "Oweline weekly recovery digest", html: rendered.map((item) => item.html).join("<hr/>"), text: rendered.map((item) => item.text).join("\n\n") };
     const [owner] = await db
       .select({ email: users.email, id: users.id })
       .from(users)
@@ -202,8 +215,7 @@ export async function runWeeklyDigestForOrg(org: {
         text: email.text,
       });
     }
-    const money = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-    await notifyOrg(org.id, "Weekly recovery digest", formatDigestSummary(digest, money), {
+    await notifyOrg(org.id, "Weekly recovery digest", email.text, {
       channels: ["telegram", "slack"],
     });
     return "sent";

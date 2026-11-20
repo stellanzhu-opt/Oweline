@@ -11,12 +11,13 @@ import {
   orgs,
   securityEvents,
 } from "@/db/schema";
-import { requireAdmin } from "@/lib/security/authz";
+import { requireAdminStepUp } from "@/lib/security/authz";
+import { aggregateDeliveryStatus } from "@/lib/dunning/business-safety";
 import { grantAdminPlan, revokeAdminPlanGrants } from "@/lib/billing/admin-grants";
 import { users } from "@/db/schema";
 
 export async function resolveUnknownDeliveryAction(formData: FormData) {
-  const current = await requireAdmin();
+  const current = await requireAdminStepUp();
   const outboxId = String(formData.get("outboxId") ?? "");
   const resolution = String(formData.get("resolution") ?? "");
   const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
@@ -27,11 +28,12 @@ export async function resolveUnknownDeliveryAction(formData: FormData) {
   )).limit(1);
   if (!row) return;
   await db.transaction(async (tx) => {
-    await tx.update(emailOutbox).set({
+    const [updated] = await tx.update(emailOutbox).set({
       status: resolution === "accepted" ? "sent" : "failed",
       error: resolution === "accepted" ? null : "operator_marked_retryable",
       updatedAt: new Date(),
-    }).where(eq(emailOutbox.id, row.id));
+    }).where(and(eq(emailOutbox.id, row.id), eq(emailOutbox.status, "unknown"))).returning({ id: emailOutbox.id });
+    if (!updated) return;
     await tx.update(emailDeliveryAttempts).set({
       state: resolution === "accepted" ? "accepted" : "definitely_rejected",
       errorCode: resolution === "accepted" ? null : "operator_marked_retryable",
@@ -52,11 +54,9 @@ export async function resolveUnknownDeliveryAction(formData: FormData) {
       updatedAt: new Date(),
     }).where(eq(emailDeliveries.outboxId, row.id));
     for (const delivery of relatedDeliveries) {
-      await tx.update(dunningEvents).set(
-        resolution === "accepted"
-          ? { status: "sent", sentAt: new Date(), lockedUntil: null, cancelReason: null }
-          : { status: "paused", lockedUntil: null, cancelReason: "operator_retry_approved" },
-      ).where(eq(dunningEvents.id, delivery.eventId));
+      const siblings = await tx.select({ status: emailDeliveries.status }).from(emailDeliveries).where(eq(emailDeliveries.eventId, delivery.eventId));
+      const status = aggregateDeliveryStatus(siblings.map((item) => item.status));
+      await tx.update(dunningEvents).set({ status, sentAt: status === "sent" ? new Date() : null, lockedUntil: null, cancelReason: null }).where(eq(dunningEvents.id, delivery.eventId));
     }
     await tx.insert(securityEvents).values({
       userId: current.user.id,
@@ -69,7 +69,7 @@ export async function resolveUnknownDeliveryAction(formData: FormData) {
 }
 
 export async function releaseSendingSuspensionAction(formData: FormData) {
-  const current = await requireAdmin();
+  const current = await requireAdminStepUp();
   const orgId = String(formData.get("orgId") ?? "");
   const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
   if (!orgId || !reason) return;
@@ -103,7 +103,7 @@ async function targetNonAdminUser(userId: string) {
 }
 
 export async function setUserPlanGrantAction(formData: FormData) {
-  const current = await requireAdmin();
+  const current = await requireAdminStepUp();
   const userId = String(formData.get("userId") ?? "");
   const tier = String(formData.get("tier") ?? "");
   const startsAtRaw = String(formData.get("startsAt") ?? "");
@@ -139,7 +139,7 @@ export async function setUserPlanGrantAction(formData: FormData) {
 }
 
 export async function revokeUserPlanGrantAction(formData: FormData) {
-  const current = await requireAdmin();
+  const current = await requireAdminStepUp();
   const userId = String(formData.get("userId") ?? "");
   if (!userId) return;
   const target = await targetNonAdminUser(userId);

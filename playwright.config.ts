@@ -1,4 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 3100);
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${PORT}`;
@@ -43,9 +46,12 @@ export default defineConfig({
     : {
         command: `pnpm dev --port ${PORT}`,
         url: BASE_URL,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: false,
         timeout: 180_000,
         env: {
+          DATABASE_URL: "",
+          PGLITE_DATA_DIR: mkdtempSync(path.join(tmpdir(), "oweline-e2e-")),
+          STRIPE_MODE: "mock",
           NEXT_PUBLIC_APP_URL: BASE_URL,
           // CI has no .env.local, so Auth.js and the crypto helpers need fixed
           // test-only values. These are literals in the repository and are

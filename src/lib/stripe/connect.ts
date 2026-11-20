@@ -85,18 +85,13 @@ export async function saveByoConnection(input: {
       if (conflict) return { ok: false as const, reason: "account_already_linked" as const };
 
       const [existing] = await tx
-        .select({ id: stripeConnections.id })
+        .select({ id: stripeConnections.id, status: stripeConnections.status })
         .from(stripeConnections)
         .where(and(
           eq(stripeConnections.orgId, input.orgId),
           eq(stripeConnections.stripeAccountId, input.accountId),
         ))
         .limit(1);
-      if (existing) {
-        await tx.update(stripeConnections).set(values).where(eq(stripeConnections.id, existing.id));
-        return { ok: true as const, connectionId: existing.id };
-      }
-
       const [activeCount] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(stripeConnections)
@@ -108,9 +103,13 @@ export async function saveByoConnection(input: {
       if (!canAddStripeConnection({
         activeCount: Number(activeCount?.count ?? 0),
         maxConnections: input.maxConnections,
-        existingAccount: false,
+        existingAccount: existing?.status === "active",
       })) {
         return { ok: false as const, reason: "connection_limit" as const };
+      }
+      if (existing) {
+        await tx.update(stripeConnections).set(values).where(eq(stripeConnections.id, existing.id));
+        return { ok: true as const, connectionId: existing.id };
       }
 
       const [inserted] = await tx

@@ -20,6 +20,9 @@ export interface CreemTransactionRef {
   createdAt: Date | null;
   paidAt: Date | null;
   orderId: string | null;
+  subscriptionId: string | null;
+  periodStart: Date | null;
+  periodEnd: Date | null;
 }
 
 export interface CreemSubscriptionSnapshot {
@@ -30,6 +33,7 @@ export interface CreemSubscriptionSnapshot {
   customerId: string;
   customerEmail: string | null;
   metadataUserId: string | null;
+  checkoutAttemptId?: string | null;
   periodStart: Date | null;
   periodEnd: Date | null;
   nextChargeAt: Date | null;
@@ -56,6 +60,12 @@ function asNumber(value: unknown): number | null {
 }
 
 function asDate(value: unknown): Date | null {
+  // Webhook transaction timestamps are Unix milliseconds, while subscription
+  // period dates are ISO strings. Reject invalid values instead of using now.
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
   const raw = asString(value);
   if (!raw) return null;
   const parsed = new Date(raw);
@@ -97,7 +107,7 @@ export function parseCreemTransaction(value: unknown): CreemTransactionRef | nul
   return {
     id,
     amountCents: asCents(record.amount),
-    paidCents: asCents(record.paid_amount ?? record.paidAmount ?? record.amount),
+    paidCents: asCents(record.amount_paid ?? record.paid_amount ?? record.paidAmount ?? record.amount),
     taxCents: asCents(record.tax ?? record.tax_amount ?? record.taxAmount),
     refundedCents: asCents(record.refunded ?? record.refunded_amount ?? record.refundedAmount),
     currency: firstString(record.currency),
@@ -105,7 +115,10 @@ export function parseCreemTransaction(value: unknown): CreemTransactionRef | nul
     type: firstString(record.type),
     createdAt: firstDate(record.created_at, record.createdAt),
     paidAt: firstDate(record.paid_at, record.paidAt),
-    orderId: firstString(record.order_id, record.orderId, asRecord(record.order)?.id),
+    orderId: firstString(record.order_id, record.orderId, asRecord(record.order)?.id, record.order),
+    subscriptionId: firstString(record.subscription_id, asRecord(record.subscription)?.id, record.subscription),
+    periodStart: firstDate(record.period_start, record.periodStart),
+    periodEnd: firstDate(record.period_end, record.periodEnd),
   };
 }
 
@@ -119,8 +132,8 @@ export function parseCreemSubscription(value: unknown): CreemSubscriptionSnapsho
   const product = asRecord(sub.product);
   const customer = asRecord(sub.customer);
   const metadata = asRecord(sub.metadata);
-  const productId = firstString(product?.id, sub.product_id, sub.productId) ?? "";
-  const customerId = firstString(customer?.id, sub.customer_id, sub.customerId) ?? "";
+  const productId = firstString(product?.id, sub.product_id, sub.productId, sub.product) ?? "";
+  const customerId = firstString(customer?.id, sub.customer_id, sub.customerId, sub.customer) ?? "";
   if (!productId || !customerId) return null;
 
   const next = asRecord(sub.next_transaction) ?? asRecord(sub.nextTransaction);
@@ -134,6 +147,7 @@ export function parseCreemSubscription(value: unknown): CreemSubscriptionSnapsho
     customerId,
     customerEmail: firstString(customer?.email, sub.customer_email),
     metadataUserId: firstString(metadata?.userId, metadata?.user_id),
+    checkoutAttemptId: firstString(metadata?.checkoutAttemptId),
     periodStart: firstDate(
       sub.current_period_start_date,
       sub.current_period_start,

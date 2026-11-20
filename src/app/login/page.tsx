@@ -25,7 +25,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   // database must exist before the first query runs.
   await getReadyDb();
   const identity = await getRequestIdentity();
-  const needsTurnstile = await shouldRequireLoginTurnstile({ ipHash: identity.ipHash });
+  const needsTurnstile = sp.error === "turnstile" || await shouldRequireLoginTurnstile({ ipHash: identity.ipHash });
   const turnstileEnabled = needsTurnstile && isTurnstileWidgetEnabled();
   const googleEnabled = isGoogleOAuthConfigured();
   const googleErrorKey = sp.error === "google_unverified"

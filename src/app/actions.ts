@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { eq, and, inArray, sql } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql } from "drizzle-orm";
 import { db, getReadyDb } from "@/db";
 import { signIn, signOut, DEMO_EMAIL, DEMO_PASSWORD } from "@/auth";
 import { orgs, stripeConnections, dunningRules, dunningEvents, entitlementSegments, plansBilling, users, customers, invoices, paymentFailures, notificationChannels, callOutcomes, trialLedger, webhookEndpoints, webhookDeliveries, userConsents, legalSets, userLegalAcceptances, userMfa, accounts, stripeAuthorizations, automationAuthorizations, mailboxConnections } from "@/db/schema";
@@ -11,7 +11,7 @@ import { getProviderForConnection } from "@/lib/stripe/provider";
 import { simulateConnect, simulateDisconnect, buildSimulatedEvent } from "@/lib/stripe/mock";
 import { handleStripeEvent } from "@/lib/stripe/events";
 import { runDunningCycle, approveAndSend, skipEvent } from "@/lib/dunning/engine";
-import { runHealthCheck, getDemoOrg } from "@/lib/audit";
+import { runHealthCheck } from "@/lib/audit";
 import { hashPassword, signToken, verifyPassword, verifyToken } from "@/lib/crypto";
 import { requireOrg, getSessionOrg, isEventOwnedByOrg, isInvoiceOwnedByOrg } from "@/lib/org";
 import { getUserTier, isReadOnly, newTrialRow } from "@/lib/plans/plan";
@@ -23,7 +23,7 @@ import { DEMO_USER_ID } from "@/db/seed";
 import { RESET_TOKEN_TTL_MS } from "@/lib/password-reset";
 import { expectedStripeLivemode, isDemoLoginAllowed, isLocalMockDeveloperMode, isMockStripeMode } from "@/lib/stripe/mode";
 import { getAppUrl } from "@/lib/app-url";
-import { authenticateCredentials, createPreauthToken } from "@/lib/security/credentials";
+import { authenticateCredentials, createPreauthToken, LoginBotCheckError } from "@/lib/security/credentials";
 import { getRequestIdentity, getSignupAttribution, readSignupReferrerCookie } from "@/lib/security/request";
 import { createAuthToken, consumeAuthToken } from "@/lib/security/auth-tokens";
 import {
@@ -32,7 +32,6 @@ import {
   consumeRecoveryCode,
   disableMfa,
   enableMfa,
-  markMfaStep,
   verifyLoginChallenge,
   verifyTotpForUser,
 } from "@/lib/security/mfa";
@@ -40,7 +39,6 @@ import { abuseKeyForEmail, isPlausibleEmail, normalizeEmail } from "@/lib/securi
 import { TERMS_VERSION } from "@/lib/security/signup";
 import { LEGAL_SET_VERSION, STATEMENT_VERSION, currentLegalSetValues, isLegalReady, legalDocHashes, recordLegalAcceptance } from "@/lib/legal/version";
 import { verifyTurnstile } from "@/lib/security/turnstile";
-import { shouldRequireLoginTurnstile } from "@/lib/security/login-risk";
 import { consumeAuthMailBudget, sendAuthEmail } from "@/lib/email/auth-mail";
 import {
   OTP_RESEND_COOLDOWN_MS,
@@ -55,6 +53,8 @@ import { consumeRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { markSessionMfa, revokeAllSessions, revokeOtherSessions, revokeSession } from "@/lib/security/session-store";
 import { getCurrentUser, requireCurrentUser, requireRecentStepUp, requireVerifiedUser } from "@/lib/security/authz";
 import { canUnlinkGoogleAccount } from "@/lib/security/oauth";
+import { parseDisplayName, type ProfileUpdateState } from "@/lib/security/profile";
+import { createPasswordSetupChallenge, PASSWORD_SETUP_COOKIE, verifyPasswordSetupCode } from "@/lib/security/password-setup";
 import { GOOGLE_LINK_COOKIE, getPendingOAuth, isGoogleOAuthConfigured } from "@/lib/security/google-oauth";
 import { createAccountWorkspace } from "@/lib/security/signup";
 import { getOwnerOrgId, startSelfServeCheckout } from "@/lib/billing/checkout";
@@ -100,7 +100,7 @@ import { saveRetentionChoices, type RetentionInput } from "@/lib/billing/resourc
 import { billingFlagAllows } from "@/lib/billing/flags";
 import { openEntitlementWindow } from "@/lib/billing/entitlements";
 import { grantSendingBudget } from "@/lib/email/sending-budget";
-import { isRefundEligible } from "@/lib/billing/refund";
+import { getRefundEligibility } from "@/lib/billing/refund";
 import {
   businessSendEnabled,
   checkoutAllowedForUser,
@@ -160,16 +160,16 @@ export async function signInCredentialsAction(formData: FormData) {
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const password = String(formData.get("password") ?? "");
   const identity = await getRequestIdentity();
-  const needsTurnstile = await shouldRequireLoginTurnstile({ ipHash: identity.ipHash, email });
-  if (needsTurnstile) {
-    const ok = await verifyTurnstile(
-      String(formData.get("cf-turnstile-response") ?? ""),
-      "login",
-      { ip: identity.ip ?? undefined },
-    );
-    if (!ok) redirect("/login?error=turnstile");
+  let authenticated;
+  try {
+    authenticated = await authenticateCredentials(email, password, {
+      ...identity,
+      turnstileToken: String(formData.get("cf-turnstile-response") ?? ""),
+    });
+  } catch (error) {
+    if (error instanceof LoginBotCheckError) redirect("/login?error=turnstile");
+    throw error;
   }
-  const authenticated = await authenticateCredentials(email, password, identity);
   if (!authenticated) redirect("/login?error=credentials");
   if (authenticated.mfaEnabled) {
     const challenge = await createLoginChallenge(authenticated.id);
@@ -268,9 +268,7 @@ export async function verifyStepUpAction(formData: FormData) {
   if (!current.user.mfaEnabled) redirect("/dashboard/settings/security");
   const code = String(formData.get("code") ?? "").trim();
   const result = await verifyTotpForUser(current.user.id, code);
-  if (result.ok) {
-    await markMfaStep(current.user.id, result.step);
-  } else if (!(await consumeRecoveryCode(current.user.id, code))) {
+  if (!result.ok && (result.reason === "rate_limited" || !(await consumeRecoveryCode(current.user.id, code)))) {
     await recordSecurityEvent({ type: "mfa.failed", userId: current.user.id, metadata: { stepUp: true } });
     redirect("/dashboard/settings/security?stepup=1&error=invalid_code");
   }
@@ -369,8 +367,43 @@ export async function disableMfaAction(formData: FormData) {
   redirect("/dashboard/settings/security?disabled=1");
 }
 
+export async function updateDisplayNameAction(_previous: ProfileUpdateState, formData: FormData): Promise<ProfileUpdateState> {
+  const current = await requireVerifiedUser();
+  const parsed = parseDisplayName(String(formData.get("name") ?? ""));
+  if (!parsed.ok) return { error: "invalid_name", saved: false };
+  await db.update(users).set({ name: parsed.name }).where(eq(users.id, current.user.id));
+  await recordSecurityEvent({ type: "account.profile_updated", userId: current.user.id, metadata: { field: "name" } });
+  revalidatePath("/dashboard", "layout");
+  return { error: null, saved: true };
+}
+
+export async function requestPasswordSetupCodeAction() {
+  const current = await requireRecentStepUp();
+  if (current.user.passwordHash) redirect("/dashboard/settings/security");
+  const identity = await getRequestIdentity();
+  const emailNorm = normalizeEmail(current.user.email);
+  const limits = await Promise.all([
+    consumeRateLimit("password-setup:user", current.user.id, RATE_LIMITS.passwordResetEmail, { failClosed: true }),
+    consumeRateLimit("password-setup:ip", identity.ipHash, RATE_LIMITS.passwordResetIp, { failClosed: true }),
+  ]);
+  if (limits.some((limit) => !limit.allowed)) redirect("/dashboard/settings/security?error=rate_limited");
+  const last = await latestChallengeAt(emailNorm, "reset");
+  if (last && Date.now() - last.getTime() < OTP_RESEND_COOLDOWN_MS) redirect("/dashboard/settings/security?error=code_cooldown");
+  if (!(await consumeAuthMailBudget())) redirect("/dashboard/settings/security?error=rate_limited");
+  const challenge = await createPasswordSetupChallenge({ userId: current.user.id, sessionId: current.session.id, emailNorm, ipHash: identity.ipHash });
+  try {
+    await sendAuthEmail({ userId: current.user.id, to: current.user.email, subject: "Confirm your Oweline password setup", template: "password_setup", html: `<p>Your password setup code is <strong>${challenge.code}</strong>.</p><p>It expires in 10 minutes. If you did not request this, ignore this email.</p>`, text: `Your Oweline password setup code is ${challenge.code}. It expires in 10 minutes. If you did not request this, ignore this email.` });
+  } catch {
+    redirect("/dashboard/settings/security?error=code_send_failed");
+  }
+  (await cookies()).set(PASSWORD_SETUP_COOKIE, challenge.proof, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/dashboard/settings/security", maxAge: 600 });
+  redirect("/dashboard/settings/security?passwordCode=sent");
+}
+
 export async function changePasswordAction(formData: FormData) {
   const current = await requireRecentStepUp();
+  const limit = await consumeRateLimit("password-change:user", current.user.id, RATE_LIMITS.mfaUser, { failClosed: true });
+  if (!limit.allowed) redirect("/dashboard/settings/security?error=rate_limited");
   const currentPassword = String(formData.get("currentPassword") ?? "");
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirmPassword") ?? "");
@@ -379,11 +412,21 @@ export async function changePasswordAction(formData: FormData) {
   }
   if (password.length < 12 || password.length > 128) redirect("/dashboard/settings/security?error=weak_password");
   if (password !== confirm) redirect("/dashboard/settings/security?error=password_mismatch");
-  await db.update(users).set({
+  if (!current.user.passwordHash) {
+    const proof = (await cookies()).get(PASSWORD_SETUP_COOKIE)?.value ?? "";
+    if (!(await verifyPasswordSetupCode({ userId: current.user.id, sessionId: current.session.id, emailNorm: normalizeEmail(current.user.email), proof, code: String(formData.get("passwordSetupCode") ?? "") }))) redirect("/dashboard/settings/security?error=password_setup_code");
+    (await cookies()).delete(PASSWORD_SETUP_COOKIE);
+  }
+  const [changed] = await db.update(users).set({
     passwordHash: await hashPassword(password),
     passwordChangedAt: new Date(),
-  }).where(eq(users.id, current.user.id));
+  }).where(and(
+    eq(users.id, current.user.id),
+    current.user.passwordHash ? eq(users.passwordHash, current.user.passwordHash) : isNull(users.passwordHash),
+  )).returning({ id: users.id });
+  if (!changed) redirect("/dashboard/settings/security?error=invalid_password");
   await revokeAllSessions(current.user.id);
+  await recordSecurityEvent({ type: "password.changed", userId: current.user.id, metadata: { firstPassword: !current.user.passwordHash, allSessionsRevoked: true } });
   redirect("/login?passwordChanged=1");
 }
 
@@ -529,7 +572,7 @@ export async function verifySignupCodeAction(formData: FormData) {
   const ipLimit = await consumeRateLimit("otp:verify", identity.ip ?? "local", RATE_LIMITS.otpVerifyIp, { failClosed: true });
   if (!ipLimit.allowed) redirect(`/signup/verify?challenge=${challengeId}&error=rate_limited`);
 
-  const verdict = await verifyEmailChallenge({ challengeId, code });
+  const verdict = await verifyEmailChallenge({ challengeId, code, purpose: "signup" });
   if (!verdict.ok) redirect(`/signup/verify?challenge=${challengeId}&error=${verdict.reason}`);
 
   const ticket = signToken(
@@ -681,6 +724,7 @@ export async function completeSignupAction(formData: FormData) {
 /** Completes Google signup without creating any user until Terms are accepted. */
 export async function completeGoogleSignupAction(formData: FormData) {
   await getReadyDb();
+  const cookieStore = await cookies();
   const pending = await getPendingOAuth();
   if (!pending || pending.kind !== "signup") redirect("/login?error=google_pending");
 
@@ -811,7 +855,7 @@ export async function verifyLoginCodeAction(formData: FormData) {
   const ipLimit = await consumeRateLimit("otp:verify", identity.ip ?? "local", RATE_LIMITS.otpVerifyIp, { failClosed: true });
   if (!ipLimit.allowed) redirect(`/login/code/verify?challenge=${challengeId}&error=rate_limited`);
 
-  const verdict = await verifyEmailChallenge({ challengeId, code });
+  const verdict = await verifyEmailChallenge({ challengeId, code, purpose: "login" });
   if (!verdict.ok) redirect(`/login/code/verify?challenge=${challengeId}&error=${verdict.reason}`);
 
   const [user] = await db.select().from(users).where(eq(users.email, verdict.challenge.emailNorm)).limit(1);
@@ -1051,7 +1095,7 @@ export async function disconnectAction(formData: FormData) {
       .update(stripeConnections)
       .set({
         status: "disconnected",
-        stripeAccountId: null,
+        // Retain tenant ownership and reuse this connection on reauthorization.
         accessTokenEncrypted: null,
         webhookSecretEncrypted: null,
         scope: null,
@@ -1207,13 +1251,15 @@ export async function batchApproveAction(formData: FormData) {
   const org = await requireOrgCapability("approve");
   const currentUser = await requireCurrentUser();
   const tone = String(formData.get("tone") ?? "");
-  if (!tone) return;
+  const { selectedApprovalIds } = await import("@/lib/dunning/business-safety");
+  const eventIds = selectedApprovalIds(formData.getAll("eventId"));
+  if (!tone || eventIds.length === 0) return;
   const rows = await db
     .select({ id: dunningEvents.id })
     .from(dunningEvents)
     .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
-    .where(and(eq(dunningRules.orgId, org.id), eq(dunningRules.tone, tone), eq(dunningEvents.status, "awaiting_approval")))
-    .limit(200);
+    .where(and(eq(dunningRules.orgId, org.id), eq(dunningRules.tone, tone), eq(dunningEvents.status, "awaiting_approval"), inArray(dunningEvents.id, eventIds)))
+    .limit(50);
   for (const r of rows) await approveAndSend(r.id, currentUser.user.id);
   revalidatePath("/dashboard/approvals");
   revalidatePath("/dashboard/outbox");
@@ -2088,9 +2134,12 @@ export async function runAuditAction() {
   // Public health check: signed-in users audit their own org; anonymous
   // visitors audit the built-in demo dataset (no login wall on a public page).
   const so = await getSessionOrg();
-  const orgId = so?.org.id ?? (await getDemoOrg())?.id;
-  if (!orgId) redirect("/audit");
-  const token = await runHealthCheck(orgId);
+  if (so) {
+    const tier = await getUserTier(so.org.ownerUserId);
+    if (!tier.reportExport) redirect("/dashboard/billing?error=entitlement&action=reportExport&reason=feature");
+  }
+  if (!so) redirect("/audit/report/demo");
+  const token = await runHealthCheck(so.org.id);
   redirect(`/audit/report/${token}`);
 }
 
@@ -2651,7 +2700,7 @@ export async function requestRefundAction() {
   const userId = currentUser.user.id;
   const [row] = await db.select().from(plansBilling).where(eq(plansBilling.userId, userId)).limit(1);
   if (!row) redirect("/dashboard/billing?error=no_subscription");
-  const eligible = isRefundEligible({
+  const eligible = await getRefundEligibility(userId, {
     plan: row.plan,
     billingCycle: row.billingCycle,
     status: row.status,
@@ -2839,10 +2888,13 @@ export async function confirmBackfillAction(formData: FormData) {
   if (!conn) redirect("/dashboard/backfill");
   const buckets = formData.getAll("bucket").map(String); // "0_30" | "31_60" | "61p"
   if (buckets.length === 0) redirect("/dashboard/backfill");
+  const { selectedApprovalIds } = await import("@/lib/dunning/business-safety");
+  const invoiceIds = selectedApprovalIds(formData.getAll("invoiceId"));
+  if (invoiceIds.length === 0) redirect("/dashboard/backfill");
   const rows = await db
     .select({ id: invoices.id, dueDate: invoices.dueDate })
     .from(invoices)
-    .where(and(eq(invoices.connectionId, conn.id), eq(invoices.backfillStatus, "imported"), eq(invoices.status, "open")));
+    .where(and(eq(invoices.connectionId, conn.id), eq(invoices.backfillStatus, "imported"), eq(invoices.status, "open"), inArray(invoices.id, invoiceIds)));
   const day = 86_400_000;
   const now = Date.now();
   const ids = rows
@@ -2854,7 +2906,7 @@ export async function confirmBackfillAction(formData: FormData) {
       return false;
     })
     .map((r) => r.id);
-  if (ids.length > 0) await db.update(invoices).set({ backfillStatus: "confirmed" }).where(inArray(invoices.id, ids));
+  if (ids.length > 0) await db.update(invoices).set({ backfillStatus: "confirmed" }).where(and(eq(invoices.connectionId, conn.id), eq(invoices.backfillStatus, "imported"), inArray(invoices.id, ids)));
   revalidatePath("/dashboard/backfill");
   revalidatePath("/dashboard/invoices");
   redirect("/dashboard/backfill?confirmed=" + ids.length);

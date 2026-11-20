@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { databaseMode } from "@/db";
+import { databaseMode, embeddedDataDirectory } from "@/db";
 
 describe("databaseMode", () => {
+  it("isolates an explicitly configured local test database", () => {
+    expect(embeddedDataDirectory({ NODE_ENV: "test", PGLITE_DATA_DIR: "test-store" })).toMatch(/test-store$/);
+    expect(() => embeddedDataDirectory({ NODE_ENV: "production", PGLITE_DATA_DIR: "test-store" })).toThrow();
+  });
   it("defaults to the embedded pglite store without DATABASE_URL", () => {
     expect(databaseMode({})).toBe("pglite");
   });

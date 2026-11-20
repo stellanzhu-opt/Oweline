@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import Image from "next/image";
 import { ShieldCheck } from "lucide-react";
 import { eq, and } from "drizzle-orm";
-import { changePasswordAction, deleteAccountAction, disableMfaAction, enableMfaAction, revokeAllSessionsAction, setupMfaAction, startGoogleLinkAction, unlinkGoogleAction, verifyStepUpAction } from "@/app/actions";
+import { changePasswordAction, deleteAccountAction, disableMfaAction, enableMfaAction, requestPasswordSetupCodeAction, revokeAllSessionsAction, setupMfaAction, startGoogleLinkAction, unlinkGoogleAction, verifyStepUpAction } from "@/app/actions";
 import { getCurrentUser } from "@/lib/security/authz";
 import { getMfaEnrollmentView } from "@/lib/security/mfa";
 import { verifyToken } from "@/lib/crypto";
@@ -12,12 +12,17 @@ import { getLang } from "@/i18n";
 import { db } from "@/db";
 import { accounts } from "@/db/schema";
 import { isGoogleOAuthConfigured } from "@/lib/security/google-oauth";
+import { SettingsTabs } from "../settings-tabs";
 
 export const dynamic = "force-dynamic";
 
 const SECURITY_ERRORS: Record<string, { en: string; zh: string }> = {
   invalid_password: { en: "The current password is incorrect.", zh: "当前密码不正确。" },
   invalid_code: { en: "The verification code is invalid.", zh: "验证码无效。" },
+  password_setup_code: { en: "Request a new email code and enter it to confirm password setup.", zh: "请重新获取邮箱验证码，并输入验证码以确认设置密码。" },
+  rate_limited: { en: "Too many attempts. Please try again later.", zh: "尝试次数过多，请稍后重试。" },
+  code_cooldown: { en: "Wait 60 seconds before requesting another code.", zh: "请等待 60 秒后再获取验证码。" },
+  code_send_failed: { en: "The email could not be sent. Please try again later.", zh: "邮件发送失败，请稍后重试。" },
   set_password_first: { en: "Set a local password before deleting the account.", zh: "请先设置本地密码，再删除账户。" },
   google_unavailable: { en: "Google sign-in is not configured.", zh: "Google 登录尚未配置。" },
   google_not_linked: { en: "No Google account is linked.", zh: "当前未关联 Google 账号。" },
@@ -32,7 +37,7 @@ const SECURITY_ERRORS: Record<string, { en: string; zh: string }> = {
   delete_confirmation: { en: "Type DELETE to confirm.", zh: "请输入 DELETE 确认。" },
 };
 
-export default async function SecuritySettingsPage({ searchParams }: { searchParams: Promise<{ setup?: string; recovery?: string; disabled?: string; error?: string; stepup?: string; google?: string }> }) {
+export default async function SecuritySettingsPage({ searchParams }: { searchParams: Promise<{ setup?: string; recovery?: string; disabled?: string; error?: string; stepup?: string; google?: string; passwordCode?: string }> }) {
   const current = await getCurrentUser();
   if (!current) redirect("/login");
   const sp = await searchParams;
@@ -55,6 +60,7 @@ export default async function SecuritySettingsPage({ searchParams }: { searchPar
         <h1 className="text-2xl font-bold tracking-tight">{zh ? "账号安全" : "Account security"}</h1>
         <p className="text-sm text-muted-foreground">{zh ? "密码、两步验证和会话管理。" : "Password, two-step verification and session management."}</p>
       </div>
+      <SettingsTabs active="security" />
 
       {sp.recovery === "1" && recovery?.codes && (
         <Card className="border-warning/30 bg-warning/5">
@@ -67,6 +73,7 @@ export default async function SecuritySettingsPage({ searchParams }: { searchPar
       {sp.google === "linked" && <p className="rounded-lg border border-success/25 bg-success/10 p-3 text-sm text-success">{zh ? "Google 账号已关联。" : "Google account linked."}</p>}
       {sp.google === "unlinked" && <p className="rounded-lg border border-success/25 bg-success/10 p-3 text-sm text-success">{zh ? "Google 账号已解除关联。" : "Google account unlinked."}</p>}
       {error && <p className="rounded-lg border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">{zh ? error.zh : error.en}</p>}
+      {sp.passwordCode === "sent" && <p role="status" className="rounded-lg border border-success/25 bg-success/10 p-3 text-sm text-success">{zh ? "验证码已发送至账户邮箱，有效期 10 分钟。" : "A code was sent to your account email. It expires in 10 minutes."}</p>}
 
       {sp.stepup === "1" && current.user.mfaEnabled && (
         <Card className="border-primary/30 bg-primary/5">
@@ -101,9 +108,14 @@ export default async function SecuritySettingsPage({ searchParams }: { searchPar
 
       <Card>
         <CardHeader><CardTitle>{hasPassword ? (zh ? "修改密码" : "Change password") : (zh ? "设置本地密码" : "Set a local password")}</CardTitle><CardDescription>{zh ? "设置或修改后会退出所有设备，需要重新登录。" : "Setting or changing it signs you out on every device."}</CardDescription></CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          {!hasPassword && <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">{zh ? "首次设置密码需要验证你能访问账户邮箱。" : "Verify access to your account email before setting your first password."}</p>
+            <form action={requestPasswordSetupCodeAction}><Button type="submit" variant="outline">{zh ? "发送邮箱验证码" : "Send email verification code"}</Button></form>
+          </div>}
           <form action={changePasswordAction} className="grid max-w-xl gap-3 sm:grid-cols-2">
             {hasPassword && <div className="sm:col-span-2"><Label>{zh ? "当前密码" : "Current password"}</Label><Input name="currentPassword" type="password" required autoComplete="current-password" /></div>}
+            {!hasPassword && <div className="sm:col-span-2"><Label htmlFor="password-setup-code">{zh ? "邮箱验证码" : "Email verification code"}</Label><Input id="password-setup-code" name="passwordSetupCode" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code" /></div>}
             <div><Label>{zh ? "新密码" : "New password"}</Label><Input name="password" type="password" minLength={12} maxLength={128} required autoComplete="new-password" /></div>
             <div><Label>{zh ? "确认新密码" : "Confirm new password"}</Label><Input name="confirmPassword" type="password" minLength={12} maxLength={128} required autoComplete="new-password" /></div>
             <div className="sm:col-span-2"><Button type="submit">{hasPassword ? (zh ? "更新密码" : "Update password") : (zh ? "设置密码" : "Set password")}</Button></div>

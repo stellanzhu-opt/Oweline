@@ -104,8 +104,8 @@ export async function listChangeRequests(
     .limit(limit);
 }
 
-export async function getOpenChangeRequest(userId: string): Promise<ChangeRequestRow | null> {
-  const rows = await db
+export async function getOpenChangeRequest(userId: string, executor: import("@/db/executor").DbExecutor = db): Promise<ChangeRequestRow | null> {
+  const rows = await executor
     .select()
     .from(billingChangeRequests)
     .where(
@@ -130,8 +130,8 @@ export async function findChangeRequestByIdempotencyKey(
   return rows[0] ?? null;
 }
 
-export async function getChangeRequest(id: string): Promise<ChangeRequestRow | null> {
-  const rows = await db.select().from(billingChangeRequests).where(eq(billingChangeRequests.id, id)).limit(1);
+export async function getChangeRequest(id: string, executor: import("@/db/executor").DbExecutor = db): Promise<ChangeRequestRow | null> {
+  const rows = await executor.select().from(billingChangeRequests).where(eq(billingChangeRequests.id, id)).limit(1);
   return rows[0] ?? null;
 }
 
@@ -203,17 +203,20 @@ export async function transitionChangeRequest(
     appliedAt: Date | null;
     confirmedAt: Date | null;
   }> = {},
+  executor: import("@/db/executor").DbExecutor = db,
 ): Promise<{ ok: boolean; detail: string }> {
-  const row = await getChangeRequest(id);
+  const row = await getChangeRequest(id, executor);
   if (!row) return { ok: false, detail: "unknown_request" };
   if (row.status === to) return { ok: true, detail: "unchanged" };
   if (!canTransition(row.status as ChangeStatus, to)) {
     return { ok: false, detail: `illegal_transition:${row.status}->${to}` };
   }
-  await db
+  const changed = await executor
     .update(billingChangeRequests)
     .set({ status: to, updatedAt: new Date(), ...patch })
-    .where(eq(billingChangeRequests.id, id));
+    .where(and(eq(billingChangeRequests.id, id), eq(billingChangeRequests.status, row.status)))
+    .returning({ id: billingChangeRequests.id });
+  if (!changed.length) return { ok: false, detail: "concurrent_transition" };
   return { ok: true, detail: to };
 }
 

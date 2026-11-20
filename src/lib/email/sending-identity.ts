@@ -23,7 +23,7 @@ import {
   isMailboxReadyForCustomer,
   isMailboxTestable,
 } from "./mailbox-readiness";
-import { selectResourcesWithinPlan } from "@/lib/plans/access-policy";
+import { selectRetainedResources } from "@/lib/plans/retained-resources";
 import { OCCUPIED_MAILBOX_STATUSES } from "./mailbox-limits";
 
 export type SendingDomainStatus =
@@ -306,7 +306,7 @@ export async function resolveSenderIdentity(
         isNotNull(stripeConnections.stripeAccountId),
       ));
     const allowedConnectionIds = new Set(
-      selectResourcesWithinPlan(activeConnections, tier.maxStripeConnections).map((connection) => connection.id),
+      (await selectRetainedResources(activeConnections, tier.maxStripeConnections, orgId, "stripe_connection")).map((connection) => connection.id),
     );
     if (!allowedConnectionIds.has(connectionId)) {
       return { ok: false, reason: "connection_not_eligible" };
@@ -334,9 +334,10 @@ export async function resolveSenderIdentity(
     .select()
     .from(emailReplyAddresses)
     .where(eq(emailReplyAddresses.orgId, orgId));
-  const allowedVerifiedReplies = selectResourcesWithinPlan(
+  const allowedVerifiedReplies = await selectRetainedResources(
     addresses.filter((address) => address.status === "verified"),
     tier.maxReplyToAddresses,
+    orgId, "reply_to",
   );
   const overrideReply = override?.replyToAddressId
     ? allowedVerifiedReplies.find((address) => address.id === override?.replyToAddressId)
@@ -379,9 +380,10 @@ export async function resolveSenderIdentity(
       .select()
       .from(emailSenderDomains)
       .where(eq(emailSenderDomains.orgId, orgId));
-    const activeDomains = selectResourcesWithinPlan(
+    const activeDomains = await selectRetainedResources(
       domains.filter((domain) => !domain.releasedAt),
       tier.maxSendingDomains,
+      orgId, "sending_domain",
     );
     const selectedDomain = domainId
       ? activeDomains.find((domain) => domain.id === domainId)
@@ -442,7 +444,7 @@ export async function resolveSenderIdentity(
     if (!mailboxId) return { ok: false, reason: "mailbox_missing" };
     const mailboxes = await db.select().from(mailboxConnections)
       .where(eq(mailboxConnections.orgId, orgId));
-    const allowedMailboxes = selectResourcesWithinPlan(
+    const allowedMailboxes = await selectRetainedResources(
       mailboxes
         .filter((mailbox) => OCCUPIED_MAILBOX_STATUSES.includes(mailbox.status as typeof OCCUPIED_MAILBOX_STATUSES[number]))
         .map((mailbox) => ({
@@ -450,6 +452,7 @@ export async function resolveSenderIdentity(
           isDefault: mailbox.id === org.defaultMailboxConnectionId,
         })),
       tier.maxMailboxConnections,
+      orgId, "mailbox_connection",
     );
     const mailbox = allowedMailboxes.find((candidate) => candidate.id === mailboxId);
     if (!mailbox) return { ok: false, reason: "mailbox_missing" };

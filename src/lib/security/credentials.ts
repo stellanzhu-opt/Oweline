@@ -7,6 +7,12 @@ import { consumeRateLimit, RATE_LIMITS } from "./rate-limit";
 import { hashIdentifier, signToken, verifyPassword, verifyToken } from "@/lib/crypto";
 import { isDemoLoginAllowed } from "@/lib/stripe/mode";
 import { recordSecurityEvent } from "./events";
+import { shouldRequireLoginTurnstile } from "./login-risk";
+import { verifyTurnstile } from "./turnstile";
+
+export class LoginBotCheckError extends Error {
+  constructor() { super("login_turnstile_required"); }
+}
 
 const DUMMY_HASH = "AAAAAAAAAAAAAAAAAAAAAA==:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
 
@@ -22,11 +28,18 @@ export interface CredentialUser {
 export async function authenticateCredentials(
   emailRaw: string,
   password: string,
-  meta: { ip?: string; ipHash?: string; userAgentHash?: string } = {},
+  meta: { ip?: string; ipHash?: string; userAgentHash?: string; turnstileToken?: string } = {},
 ): Promise<CredentialUser | null> {
   await getReadyDb();
   const email = normalizeEmail(emailRaw);
   if (!email || password.length < 1 || password.length > 128) return null;
+
+  // Both the page action and the public NextAuth callback enter here.
+  if (await shouldRequireLoginTurnstile({ ipHash: meta.ipHash, email })) {
+    if (!(await verifyTurnstile(meta.turnstileToken, "login", { ip: meta.ip }))) {
+      throw new LoginBotCheckError();
+    }
+  }
 
   const checks = await Promise.all([
     consumeRateLimit("login:pair", `${meta.ip ?? "local"}|${email}`, RATE_LIMITS.loginPair),

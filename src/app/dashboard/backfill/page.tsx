@@ -1,7 +1,7 @@
 import { getReadyDb, db } from "@/db";
 import { invoices, customers, orgs, stripeConnections } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
-import { daysBetween, formatUsd } from "@/lib/utils";
+import { and, eq, sql } from "drizzle-orm";
+import { daysBetween, formatMoney } from "@/lib/utils";
 import { confirmBackfillAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge, Table, Th, Td } from "@/components/ui";
 import { getLang, createT } from "@/i18n";
@@ -10,7 +10,7 @@ import { isUsableActiveConnection, primaryConnection } from "@/lib/stripe/accoun
 
 export const dynamic = "force-dynamic";
 
-export default async function BackfillPage({ searchParams }: { searchParams: Promise<{ imported?: string; confirmed?: string }> }) {
+export default async function BackfillPage({ searchParams }: { searchParams: Promise<{ imported?: string; confirmed?: string; connectionId?: string }> }) {
   await getReadyDb();
   const sp = await searchParams;
   const lang = await getLang();
@@ -31,7 +31,7 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
         .from(stripeConnections)
         .where(eq(stripeConnections.orgId, org.id))
     : [];
-  const selected = primaryConnection(connections);
+  const selected = sp.connectionId ? connections.find((item) => item.id === sp.connectionId) : primaryConnection(connections);
   const conn = selected && isUsableActiveConnection(selected) ? selected : null;
   const rows = conn
     ? await db
@@ -39,8 +39,9 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
         .from(invoices)
         .innerJoin(customers, eq(customers.id, invoices.customerId))
         .where(and(eq(invoices.connectionId, conn.id), eq(invoices.backfillStatus, "imported"), eq(invoices.status, "open")))
-        .limit(200)
+        .limit(50)
     : [];
+  const [total] = conn ? await db.select({ count: sql<number>`count(*)::int` }).from(invoices).where(and(eq(invoices.connectionId, conn.id), eq(invoices.backfillStatus, "imported"), eq(invoices.status, "open"))) : [];
 
   const bucketOf = (over: number) => (over <= 30 ? "0_30" : over <= 60 ? "31_60" : "61p");
   const counts = { "0_30": 0, "31_60": 0, "61p": 0 } as Record<string, number>;
@@ -52,6 +53,13 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
         <h1 className="text-2xl font-bold tracking-tight">{t("bf.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("bf.sub")}</p>
       </div>
+
+      <form method="get" className="flex gap-2">
+        <select name="connectionId" defaultValue={conn?.id} className="rounded border border-border bg-background p-2" aria-label={lang === "zh" ? "Stripe 连接" : "Stripe connection"}>
+          {connections.filter(isUsableActiveConnection).map((item) => <option key={item.id} value={item.id}>{item.stripeAccountId}</option>)}
+        </select>
+        <Button type="submit" variant="outline">{lang === "zh" ? "查看" : "View"}</Button>
+      </form>
 
       {sp.imported && (
         <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm text-primary">{t("bf.imported", { count: sp.imported })}</div>
@@ -65,10 +73,11 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
       ) : (
         <form action={confirmBackfillAction} className="space-y-4">
           <input type="hidden" name="connectionId" value={conn!.id} />
+          {rows.map(({ inv }) => <input key={inv.id} type="hidden" name="invoiceId" value={inv.id} />)}
           <Card>
             <CardHeader>
               <CardTitle>{t("bf.imported", { count: rows.length })}</CardTitle>
-              <CardDescription>{t("bf.sub")}</CardDescription>
+              <CardDescription>{t("bf.sub")} {lang === "zh" ? `本页 ${rows.length} 张，共 ${total?.count ?? 0} 张；本次只确认本页选定账龄的发票。` : `Showing ${rows.length} of ${total?.count ?? 0}; confirmation applies only to the displayed invoices in selected age buckets.`}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-3">
@@ -85,20 +94,17 @@ export default async function BackfillPage({ searchParams }: { searchParams: Pro
                   <tr><Th>{t("inv.thCustomer")}</Th><Th>{t("inv.thAmount")}</Th><Th>{t("inv.thOverdue")}</Th><Th>{t("bf.statusBadge")}</Th></tr>
                 </thead>
                 <tbody>
-                  {rows.slice(0, 25).map(({ inv, cust }) => {
+                  {rows.map(({ inv, cust }) => {
                     const over = Math.max(0, daysBetween(new Date(), inv.dueDate));
                     return (
                       <tr key={inv.id}>
                         <Td><span className="font-medium">{cust.name ?? "—"}</span><span className="block text-xs text-muted-foreground">{cust.email}</span></Td>
-                        <Td className="font-medium">{formatUsd(inv.amountDue)}</Td>
+                        <Td className="font-medium">{formatMoney(inv.amountRemaining, inv.currency)}</Td>
                         <Td>{t("ap.day", { days: over })}</Td>
                         <Td><Badge variant="warning">{t("bf.pausedBadge")}</Badge></Td>
                       </tr>
                     );
                   })}
-                  {rows.length > 25 && (
-                    <tr><Td colSpan={4} className="text-xs text-muted-foreground">+ {rows.length - 25} more…</Td></tr>
-                  )}
                 </tbody>
               </Table>
               <Button type="submit">{t("bf.confirmBtn")}</Button>

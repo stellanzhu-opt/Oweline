@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { db } from "@/db";
+import { lockBillingUser, type DbExecutor } from '@/db/executor';
 import { activeAdminPlanGrant } from "@/lib/billing/admin-grants";
 import { entitlementSegments, users } from "@/db/schema";
 import {
@@ -57,8 +58,8 @@ export function tierFromSegment(segment: EntitlementWindow): TierConfig {
   return tier ?? READ_ONLY_TIER;
 }
 
-export async function listEntitlementWindows(userId: string): Promise<EntitlementWindow[]> {
-  const rows = await db
+export async function listEntitlementWindows(userId: string, executor: DbExecutor = db): Promise<EntitlementWindow[]> {
+  const rows = await executor
     .select()
     .from(entitlementSegments)
     .where(eq(entitlementSegments.userId, userId));
@@ -95,41 +96,32 @@ export async function openEntitlementWindow(input: {
   validUntil: Date | null;
   source: EntitlementSource;
   reference?: string | null;
-}): Promise<string> {
+}, executor?: DbExecutor): Promise<string> {
+  if (!executor) return db.transaction((tx) => openEntitlementWindow(input, tx));
+  await lockBillingUser(executor, input.userId);
   // A manual Creem resend gets a new event id but keeps the same transaction
   // reference. Reuse the window that payment already created instead of
   // appending a second, overlapping entitlement.
   if (input.reference) {
-    const [samePayment] = await db
+    const [samePayment] = await executor
       .select()
       .from(entitlementSegments)
       .where(
         and(
           eq(entitlementSegments.userId, input.userId),
           eq(entitlementSegments.reference, input.reference),
-          lte(entitlementSegments.validFrom, input.validFrom),
-          or(
-            isNull(entitlementSegments.validUntil),
-            gt(entitlementSegments.validUntil, input.validFrom),
-          ),
+          eq(entitlementSegments.source, input.source),
         ),
       )
       .limit(1);
     if (samePayment) {
-      if (
-        input.validUntil &&
-        (!samePayment.validUntil || input.validUntil.getTime() > samePayment.validUntil.getTime())
-      ) {
-        await db
-          .update(entitlementSegments)
-          .set({ validUntil: input.validUntil })
-          .where(eq(entitlementSegments.id, samePayment.id));
-      }
+      // A payment reference buys one immutable term. In particular, a resend
+      // must never extend a window that a refund already truncated.
       return samePayment.id;
     }
   }
 
-  const open = await db
+  const open = await executor
     .select({ id: entitlementSegments.id, tier: entitlementSegments.tier, cycle: entitlementSegments.cycle })
     .from(entitlementSegments)
     .where(
@@ -150,12 +142,12 @@ export async function openEntitlementWindow(input: {
   for (const row of open) {
     // A trial window and a paid window never overlap: the paid one wins and
     // the trial is retired at the moment the payment landed.
-    await db
+    await executor
       .update(entitlementSegments)
       .set({ validUntil: input.validFrom })
       .where(eq(entitlementSegments.id, row.id));
   }
-  const [inserted] = await db
+  const [inserted] = await executor
     .insert(entitlementSegments)
     .values({
       userId: input.userId,
@@ -182,8 +174,11 @@ export async function closeEntitlementWindow(
   userId: string,
   at: Date,
   options: { reference?: string | null } = {},
+  executor?: DbExecutor,
 ): Promise<number> {
-  const rows = await db
+  if (!executor) return db.transaction((tx) => closeEntitlementWindow(userId, at, options, tx));
+  await lockBillingUser(executor, userId);
+  const rows = await executor
     .select({ id: entitlementSegments.id })
     .from(entitlementSegments)
     .where(
@@ -202,7 +197,7 @@ export async function closeEntitlementWindow(
       ),
     );
   for (const row of rows) {
-    await db
+    await executor
       .update(entitlementSegments)
       .set({ validUntil: at })
       .where(eq(entitlementSegments.id, row.id));
@@ -219,8 +214,9 @@ export async function truncateEntitlementWindow(
   userId: string,
   at: Date,
   options: { reference?: string | null } = {},
+  executor?: DbExecutor,
 ): Promise<number> {
-  return closeEntitlementWindow(userId, at, options);
+  return closeEntitlementWindow(userId, at, options, executor);
 }
 
 /**

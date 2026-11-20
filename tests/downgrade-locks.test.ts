@@ -174,6 +174,15 @@ describe("what a downgrade would affect", () => {
 });
 
 describe("the customer chooses what to keep", () => {
+  it("replaces old choices, rejects foreign IDs and retains a chosen Stripe connection within the cap", async () => {
+    const ids = await seedResources();
+    await saveRetentionChoices(TEST_ORG_ID, [{ resourceType: "stripe_connection", resourceId: ids.connections[0] }]);
+    await saveRetentionChoices(TEST_ORG_ID, [{ resourceType: "stripe_connection", resourceId: ids.connections[2] }]);
+    await expect(saveRetentionChoices(TEST_ORG_ID, [{ resourceType: "stripe_connection", resourceId: "00000000-0000-4000-8000-999999999999" }])).rejects.toThrow();
+    await applyDowngradeLocks({ orgId: TEST_ORG_ID, tier: TIERS.starter });
+    expect(await isResourcePlanLocked("stripe_connection", ids.connections[2])).toBe(false);
+    expect(await isResourcePlanLocked("stripe_connection", ids.connections[0])).toBe(true);
+  });
   it("records the choice and shows it in the impact list", async () => {
     const ids = await seedResources();
     await saveRetentionChoices(TEST_ORG_ID, [
@@ -209,9 +218,9 @@ describe("the customer chooses what to keep", () => {
     const locked = await applyDowngradeLocks({ orgId: TEST_ORG_ID, tier: TIERS.starter });
     expect(locked).toBeGreaterThan(0);
 
-    // The resources the customer kept are still usable.
-    expect(await isResourcePlanLocked("sending_domain", ids.domains[0])).toBe(false);
-    expect(await isResourcePlanLocked("mailbox_connection", ids.mailboxes[0])).toBe(false);
+    // Starter cannot retain paid-only domains or mailboxes, even if selected.
+    expect(await isResourcePlanLocked("sending_domain", ids.domains[0])).toBe(true);
+    expect(await isResourcePlanLocked("mailbox_connection", ids.mailboxes[0])).toBe(true);
     // The rest are locked, not deleted.
     expect(await isResourcePlanLocked("sending_domain", ids.domains[1])).toBe(true);
     expect(await isResourcePlanLocked("mailbox_connection", ids.mailboxes[1])).toBe(true);

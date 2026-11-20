@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { webhookDeliveries, webhookEndpoints } from "@/db/schema";
 import { decryptCredential, encryptCredential } from "@/lib/stripe/byo-key";
 import { validateWebhookUrl } from "./url-guard";
+import { postWebhook } from "./https-request";
 import { getOrgTier } from "@/lib/plans/plan";
 import { BUSINESS_SENDING_DISABLED, businessSendEnabled } from "@/lib/ops-switches";
 
@@ -141,18 +142,13 @@ export async function deliverPendingWebhooks(now = new Date(), limit = 50): Prom
     let error: string | null = null;
     try {
       const secret = decryptWebhookSecret(endpoint.secretEncrypted, endpoint.orgId);
-      const response = await fetch(guard.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "user-agent": "Oweline-Webhooks/1.0",
-          "x-oweline-signature": signWebhookPayload(secret, timestamp, body),
-          "x-oweline-timestamp": String(timestamp),
-          "x-oweline-event": delivery.eventType,
-        },
-        body,
-        signal: AbortSignal.timeout(5000),
-      });
+      const response = await postWebhook(guard, {
+        "content-type": "application/json",
+        "user-agent": "Oweline-Webhooks/1.0",
+        "x-oweline-signature": signWebhookPayload(secret, timestamp, body),
+        "x-oweline-timestamp": String(timestamp),
+        "x-oweline-event": delivery.eventType,
+      }, body);
       if (!response.ok) error = `http_${response.status}`;
     } catch (fetchError) {
       error = fetchError instanceof Error ? fetchError.message.slice(0, 200) : "delivery_failed";

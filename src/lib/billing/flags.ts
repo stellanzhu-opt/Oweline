@@ -23,6 +23,8 @@ export function billingFlagMode(
   flag: BillingFlag,
   env: Record<string, string | undefined> = process.env,
 ): FlagMode {
+  // Production changes use support until the provider contract is verified.
+  if (env.NODE_ENV === "production") return "off";
   const raw = (env[ENV_KEYS[flag]] ?? "").trim().toLowerCase();
   if (raw === "off" || raw === "false" || raw === "0") return "off";
   if (raw === "beta") return "beta";

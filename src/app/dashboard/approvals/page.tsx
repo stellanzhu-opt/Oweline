@@ -4,7 +4,7 @@ import { getReadyDb, db } from "@/db";
 import { dunningEvents, dunningRules, invoices, customers } from "@/db/schema";
 import { and, eq, inArray, desc } from "drizzle-orm";
 import { getSessionOrg } from "@/lib/org";
-import { formatUsd, daysBetween } from "@/lib/utils";
+import { formatMoney, daysBetween } from "@/lib/utils";
 import { approveEventAction, skipEventAction, holdEventAction, batchApproveAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Table, Th, Td, Badge, Button } from "@/components/ui";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -70,6 +70,7 @@ export default async function ApprovalsPage() {
               {Object.entries(toneCounts).filter(([, n]) => n > 0).map(([tone, n]) => (
                 <form key={tone} action={batchApproveAction}>
                   <input type="hidden" name="tone" value={tone} />
+                  {rows.filter((row) => row.rule.tone === tone && row.ev.status === "awaiting_approval").map((row) => <input key={row.ev.id} type="hidden" name="eventId" value={row.ev.id} />)}
                   <Button type="submit" variant="outline" size="sm" disabled={sendingPaused}>{t("ap.batchAll", { tone: t(`tone.${tone}` as DictKey), count: n })}</Button>
                 </form>
               ))}
@@ -93,7 +94,7 @@ export default async function ApprovalsPage() {
                       <span className="font-medium">{cust.name ?? "—"}</span>
                       <span className="block text-xs text-muted-foreground">{cust.email}</span>
                     </Td>
-                    <Td className="text-muted-foreground">{formatUsd(inv.amountDue)}</Td>
+                    <Td className="text-muted-foreground">{formatMoney(inv.amountRemaining, inv.currency)}</Td>
                     <Td className="text-xs text-muted-foreground">
                       {t("ap.ruleLabel", { category: t(`category.${rule.category}` as DictKey), offset: rule.offsetDays })}
                     </Td>

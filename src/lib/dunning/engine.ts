@@ -208,6 +208,10 @@ async function sendEvent(
     .where(eq(dunningEvents.id, eventId))
     .limit(1);
   if (!row) return "paused";
+  if (!canChaseInvoice(row.invoice.backfillStatus)) {
+    await db.update(dunningEvents).set({ status: "paused", cancelReason: "backfill_confirmation_required", lockedUntil: null }).where(eq(dunningEvents.id, eventId));
+    return "paused";
+  }
   if (!row.rule.enabled) {
     await db.update(dunningEvents).set({ status: "skipped", cancelReason: "rule_disabled" }).where(eq(dunningEvents.id, eventId));
     return "skipped";
@@ -509,7 +513,8 @@ async function sendEvent(
       brandName: row.org.brandName,
       customerName: row.customer.name,
       invoiceRef: row.invoice.stripeInvoiceId.replace("in_demo_", "#").slice(-8),
-      amountDueCents: row.invoice.amountDue,
+      amountDueCents: row.invoice.amountRemaining,
+      currency: row.invoice.currency,
       dueDate: row.invoice.dueDate,
       hostedUrl: row.invoice.hostedUrl,
       tone: row.rule.tone as "friendly" | "firm" | "final",
@@ -517,7 +522,7 @@ async function sendEvent(
       unsubscribeUrl:
         getAppUrl() +
         "/api/unsubscribe/" +
-        signToken({ email: to, orgId: row.org.id, type: "unsubscribe" }, 180 * DAY),
+        signToken({ email: to, orgId: row.org.id, type: "unsubscribe", exp: row.event.createdAt.getTime() + 180 * DAY }),
     });
     try {
       const result = await sendEmail({
@@ -530,6 +535,8 @@ async function sendEvent(
         sender,
       });
       lastResult = result;
+      // Preserve the transport ledger link for every outcome, including unknown.
+      await db.update(emailDeliveries).set({ outboxId: result.id }).where(eq(emailDeliveries.id, delivery.id));
       if (result.status === "in_progress") {
         inProgressCount++;
         await db.update(emailDeliveries).set({
@@ -870,6 +877,7 @@ export async function runDunningCycle(orgId?: string): Promise<CycleSummary> {
         eq(dunningRules.orgId, org.id),
         lt(dunningEvents.attempts, MAX_SEND_ATTEMPTS),
         or(
+          eq(dunningEvents.status, "approved"),
           and(
             eq(dunningEvents.status, "sending"),
             or(isNull(dunningEvents.lockedUntil), lt(dunningEvents.lockedUntil, now)),
