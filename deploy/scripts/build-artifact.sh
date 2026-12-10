@@ -4,7 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
 
-SHA="${GITHUB_SHA:-$(git rev-parse --short HEAD)}"
+HEAD_SHA="$(git rev-parse HEAD)"
+SHA="${CANDIDATE_SHA:-${GITHUB_SHA:-${HEAD_SHA}}}"
+if [[ "${HEAD_SHA}" != "${SHA}" ]]; then
+  echo "candidate SHA does not match the checked-out commit: expected ${SHA}, got ${HEAD_SHA}" >&2
+  exit 1
+fi
 DIST="${ROOT}/dist"
 ARTIFACT_DIR="${DIST}/artifact"
 ARTIFACT="${DIST}/oweline-web-${SHA}.tar.gz"
@@ -30,10 +35,10 @@ fi
 export NEXT_PUBLIC_APP_URL
 export NEXT_OUTPUT_STANDALONE=1
 
-# A stale artifact directory from an earlier run must not be part of this
-# run: the checks below inspect the tree, and the artifact is only removed
-# again at the end.
+# A stale artifact from an earlier run must not be uploaded alongside this
+# run's output. The artifact directory is also removed again at the end.
 rm -rf "${ARTIFACT_DIR}"
+rm -f "${DIST}"/oweline-web-*.tar.gz "${DIST}"/oweline-web-*.tar.gz.sha256
 
 pnpm install --frozen-lockfile
 pnpm exec tsc --noEmit

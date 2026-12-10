@@ -124,7 +124,7 @@ jobs:
           cache: pnpm
       - run: bash deploy/scripts/build-artifact.sh
         env:
-          GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL || 'https://www.oweline.com' }}
       - uses: actions/upload-artifact@v4
         with:
