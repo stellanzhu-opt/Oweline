@@ -16,6 +16,7 @@ import { LEGAL_SET_VERSION, currentLegalSetValues, legalDocHashes } from "@/lib/
 import { ensureDefaultRules } from "@/lib/dunning/rules";
 import { newTrialRow } from "@/lib/plans/plan";
 import { abuseKeyForEmail } from "@/lib/security/identity";
+import { insertReceivablesEvent } from "@/lib/receivables-telemetry";
 
 export const TERMS_VERSION = "2026-10-31";
 
@@ -125,6 +126,7 @@ export async function createAccountWorkspace(
         emailNormalized: email,
         abuseKey,
       });
+      await insertReceivablesEvent(tx, { event: "trial_started", orgId: org.id, dedupeKey: "first" });
     }
 
     await tx.insert(userConsents).values([

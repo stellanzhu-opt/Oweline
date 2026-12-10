@@ -4,7 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
 
-SHA="${GITHUB_SHA:-$(git rev-parse --short HEAD)}"
+HEAD_SHA="$(git rev-parse HEAD)"
+SHA="${CANDIDATE_SHA:-${GITHUB_SHA:-${HEAD_SHA}}}"
+if [[ "${HEAD_SHA}" != "${SHA}" ]]; then
+  echo "candidate SHA does not match the checked-out commit: expected ${SHA}, got ${HEAD_SHA}" >&2
+  exit 1
+fi
 DIST="${ROOT}/dist"
 ARTIFACT_DIR="${DIST}/artifact"
 ARTIFACT="${DIST}/oweline-web-${SHA}.tar.gz"
@@ -23,21 +28,23 @@ if compgen -G "${ROOT}/.env*" >/dev/null; then
   exit 1
 fi
 : "${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL must be set to the production origin, for example https://www.oweline.com}"
-if ! [[ "${NEXT_PUBLIC_APP_URL}" =~ ^https://[^[:space:]/]+ ]]; then
+if ! [[ "${NEXT_PUBLIC_APP_URL}" =~ ^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]*[a-zA-Z0-9])?$ ]]; then
   echo "NEXT_PUBLIC_APP_URL must be an https:// origin, got: ${NEXT_PUBLIC_APP_URL}" >&2
   exit 1
 fi
 export NEXT_PUBLIC_APP_URL
 export NEXT_OUTPUT_STANDALONE=1
 
-# A stale artifact directory from an earlier run must not be part of this
-# run: the checks below inspect the tree, and the artifact is only removed
-# again at the end.
+# A stale artifact from an earlier run must not be uploaded alongside this
+# run's output. The artifact directory is also removed again at the end.
 rm -rf "${ARTIFACT_DIR}"
+rm -f "${DIST}"/oweline-web-*.tar.gz "${DIST}"/oweline-web-*.tar.gz.sha256
 
 pnpm install --frozen-lockfile
 pnpm exec tsc --noEmit
-pnpm test
+# Vitest otherwise starts one worker per CPU core. On large hosts this exhausts
+# PostgreSQL connections and makes several independent migration suites race.
+pnpm test --maxWorkers=2
 pnpm lint
 pnpm build
 
@@ -70,7 +77,7 @@ if [[ -n "${STRAY_ORIGIN}" ]]; then
 fi
 # The production origin has to be present, otherwise the bundle was built
 # without the environment and every absolute link is broken.
-if ! grep -rq "${NEXT_PUBLIC_APP_URL}" "${ARTIFACT_DIR}/.next" 2>/dev/null; then
+if ! grep -rFq -- "${NEXT_PUBLIC_APP_URL}" "${ARTIFACT_DIR}/.next" 2>/dev/null; then
   echo "the built bundle does not contain ${NEXT_PUBLIC_APP_URL}" >&2
   exit 1
 fi

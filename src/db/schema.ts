@@ -13,12 +13,42 @@ import {
   foreignKey,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { DunningInstruction } from "@/lib/email/templates";
+
+export const recoveryLinks = pgTable("recovery_links", {
+  connectionId: uuid("connection_id").notNull().references(() => stripeConnections.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  url: text("url").notNull(),
+  accountId: text("account_id").notNull(),
+  livemode: boolean("livemode").notNull(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  challenge: text("challenge"),
+  credentialFingerprint: text("credential_fingerprint"),
+}, (table) => [primaryKey({ columns: [table.connectionId, table.kind] })]);
+
+export const receivableReviews = pgTable("receivable_reviews", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+  projectionVersion: integer("projection_version").notNull(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("receivable_review_version_idx").on(table.invoiceId, table.projectionVersion)]);
+
+export const receivablesProductEvents = pgTable("receivables_product_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").references(() => orgs.id, { onDelete: "cascade" }),
+  event: text("event").notNull(),
+  dedupeKey: text("dedupe_key").unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("receivables_product_events_org_idx").on(table.orgId, table.event, table.createdAt)]);
 
 export const failureCategoryEnum = pgEnum("failure_category", [
   "soft",
   "expired",
   "hard",
   "invoice_unpaid",
+  "unknown",
 ]);
 export const dunningStatusEnum = pgEnum("dunning_status", [
   "approved",
@@ -26,6 +56,7 @@ export const dunningStatusEnum = pgEnum("dunning_status", [
   "awaiting_approval",
   "sending",
   "sent",
+  "manual_sent",
   "partially_sent",
   "paused",
   "skipped",
@@ -96,6 +127,7 @@ export const orgs = pgTable("orgs", {
   name: text("name").notNull(),
   brandName: text("brand_name").notNull(),
   replyToEmail: text("reply_to_email").notNull(),
+  dunningInstruction: text("dunning_instruction").$type<DunningInstruction>(),
   replyToVerifiedAt: timestamp("reply_to_verified_at", { withTimezone: true }),
   senderIdentityMode: text("sender_identity_mode").notNull().default("platform"),
   defaultMailboxConnectionId: uuid("default_mailbox_connection_id"),
@@ -113,6 +145,7 @@ export const orgs = pgTable("orgs", {
   /** Last weekly recovery digest delivery, used for 7-day de-duplication. */
   recoveryDigestLastSentAt: timestamp("recovery_digest_last_sent_at", { withTimezone: true }),
   recoveryDigestEnabled: boolean("recovery_digest_enabled").notNull().default(true),
+  receivableAlertPreferences: jsonb("receivable_alert_preferences").$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("orgs_owner_user_uq").on(t.ownerUserId)]);
 
@@ -125,6 +158,9 @@ export const stripeConnections = pgTable("stripe_connections", {
   scope: text("scope"),
   status: text("status").notNull().default("disconnected"), // active | disconnected
   lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+  syncStatus: text("sync_status"),
+  syncDetails: jsonb("sync_details").$type<Record<string, unknown>>(),
+  syncAttemptedAt: timestamp("sync_attempted_at", { withTimezone: true }),
   syncFailures: integer("sync_failures").notNull().default(0),
   sendLockedReason: text("send_locked_reason"),
   webhookSecretEncrypted: text("webhook_secret_encrypted"),
@@ -172,6 +208,8 @@ export const invoices = pgTable(
     promisedPaymentDate: timestamp("promised_payment_date", { withTimezone: true }),
     backfillStatus: text("backfill_status"), // null=native | imported | confirmed
     remoteStatusCheckedAt: timestamp("remote_status_checked_at", { withTimezone: true }),
+    stripeProjectionVersion: integer("stripe_projection_version").notNull().default(0),
+    stripePaymentContext: jsonb("stripe_payment_context").$type<Record<string, unknown>>(),
     /** Set when the engine skipped this invoice because the workspace is over quota. */
     dunningHeldAt: timestamp("dunning_held_at", { withTimezone: true }),
   },
@@ -180,6 +218,175 @@ export const invoices = pgTable(
     foreignKey({ name: "invoices_customer_connection_fk", columns: [t.customerId, t.connectionId], foreignColumns: [customers.id, customers.connectionId] }).onDelete("cascade"),
   ]
 );
+
+export const externalPayments = pgTable("external_payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  connectionId: uuid("connection_id").notNull().references(() => stripeConnections.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  replacesId: uuid("replaces_id"),
+  status: text("status").notNull().default("reported"),
+  version: integer("version").notNull().default(0),
+  amount: integer("amount").notNull(),
+  currency: text("currency").notNull(),
+  paidOn: text("paid_on").notNull(),
+  method: text("method").notNull(),
+  reference: text("reference"),
+  referenceNormalized: text("reference_normalized"),
+  note: text("note"),
+  recordedBy: uuid("recorded_by").references(() => users.id, { onDelete: "set null" }),
+  verifiedBy: uuid("verified_by").references(() => users.id, { onDelete: "set null" }),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  closedBy: uuid("closed_by").references(() => users.id, { onDelete: "set null" }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  reason: text("reason"),
+  stripeInvoicePaymentId: text("stripe_invoice_payment_id"),
+  stripeAmount: integer("stripe_amount"),
+  stripeMatchedAt: timestamp("stripe_matched_at", { withTimezone: true }),
+  stripePaidAt: timestamp("stripe_paid_at", { withTimezone: true }),
+  stripePaymentKind: text("stripe_payment_kind"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ columns: [t.replacesId], foreignColumns: [t.id] }),
+  index("external_payments_invoice_idx").on(t.invoiceId, t.status),
+  uniqueIndex("external_payments_reference_uq").on(t.orgId, t.method, t.referenceNormalized).where(sql`status IN ('reported', 'pending_reconciliation', 'verified')`),
+  uniqueIndex("external_payments_replacement_uq").on(t.replacesId).where(sql`status IN ('reported', 'pending_reconciliation', 'verified')`),
+  uniqueIndex("external_payments_stripe_link_uq").on(t.connectionId, t.stripeInvoicePaymentId).where(sql`status = 'verified'`),
+]);
+
+export const receivableCases = pgTable("receivable_cases", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  connectionId: uuid("connection_id").notNull().references(() => stripeConnections.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  status: text("status").notNull(),
+  version: integer("version").notNull().default(0),
+  dueDate: text("due_date"),
+  dueAt: timestamp("due_at", { withTimezone: true }),
+  amount: integer("amount"),
+  baselinePaid: integer("baseline_paid"),
+  currency: text("currency"),
+  source: text("source"),
+  note: text("note"),
+  followupDate: text("followup_date"),
+  reason: text("reason"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  retryAt: timestamp("retry_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("receivable_cases_active_idx").on(t.invoiceId, t.kind).where(sql`status in ('active', 'open')`),
+  index("receivable_cases_due_idx").on(t.kind, t.status, t.dueAt)]);
+
+export const receivableCaseEvents = pgTable("receivable_case_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  connectionId: uuid("connection_id").notNull().references(() => stripeConnections.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  caseId: uuid("case_id").references(() => receivableCases.id, { onDelete: "cascade" }),
+  eventType: text("event_type").notNull(),
+  source: text("source").notNull(),
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+  idempotencyKey: text("idempotency_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("receivable_case_events_key_idx").on(t.invoiceId, t.idempotencyKey),
+  index("receivable_case_events_activity_idx").on(t.invoiceId, t.occurredAt)]);
+
+export const receivableTasks = pgTable("receivable_tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  connectionId: uuid("connection_id").notNull().references(() => stripeConnections.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  caseId: uuid("case_id").references(() => receivableCases.id, { onDelete: "cascade" }),
+  taskType: text("task_type").notNull(),
+  status: text("status").notNull(),
+  assignedTo: uuid("assigned_to").references(() => users.id, { onDelete: "set null" }),
+  priority: integer("priority").notNull().default(0),
+  title: text("title"),
+  description: text("description"),
+  snoozedUntil: timestamp("snoozed_until", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdFromEventId: uuid("created_from_event_id").references(() => receivableCaseEvents.id, { onDelete: "set null" }),
+  idempotencyKey: text("idempotency_key"),
+  version: integer("version").notNull().default(0),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("receivable_tasks_case_type_idx").on(t.caseId, t.taskType),
+  uniqueIndex("receivable_tasks_invoice_key_uq").on(t.invoiceId, t.idempotencyKey),
+  index("receivable_tasks_due_idx").on(t.orgId, t.status, t.dueAt)]);
+
+export const copilotDraftVersions = pgTable("copilot_draft_versions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  eventId: uuid("event_id").notNull().references(() => dunningEvents.id, { onDelete: "cascade" }),
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  locale: text("locale").notNull(),
+  tone: text("tone").notNull(),
+  variant: text("variant").notNull(),
+  source: text("source").notNull(),
+  model: text("model"),
+  promptVersion: integer("prompt_version").notNull(),
+  schemaVersion: integer("schema_version").notNull(),
+  templateVersion: integer("template_version").notNull(),
+  factsFingerprint: text("facts_fingerprint").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("copilot_drafts_event_created_idx").on(t.eventId, t.createdAt.desc()),
+  uniqueIndex("copilot_drafts_facts_uq").on(t.eventId, t.factsFingerprint, t.locale, t.tone, t.variant, t.source,
+    sql`coalesce(${t.model}, '')`, t.promptVersion, t.schemaVersion),
+]);
+
+export const paymentFacts = pgTable("payment_facts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  connectionId: uuid("connection_id").notNull().references(() => stripeConnections.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  externalPaymentId: uuid("external_payment_id").references(() => externalPayments.id, { onDelete: "set null" }),
+  sourceId: text("source_id").notNull(),
+  kind: text("kind").notNull(),
+  currency: text("currency").notNull(),
+  amount: integer("amount").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  fundingId: text("funding_id"),
+  fundingAmount: integer("funding_amount"),
+  active: boolean("active").notNull().default(true),
+}, (t) => [
+  uniqueIndex("payment_facts_source_uq").on(t.connectionId, t.sourceId),
+  index("payment_facts_report_idx").on(t.orgId, t.occurredAt, t.currency),
+  index("payment_facts_invoice_idx").on(t.invoiceId),
+  index("payment_facts_funding_idx").on(t.connectionId, t.fundingId),
+]);
+
+export const recoveryAttributions = pgTable("recovery_attributions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  paymentFactId: uuid("payment_fact_id").notNull().references(() => paymentFacts.id, { onDelete: "cascade" }),
+  ruleVersion: integer("rule_version").notNull(),
+  revision: integer("revision").notNull(),
+  attributionClass: text("attribution_class").notNull(),
+  confidence: text("confidence").notNull(),
+  evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull(),
+  current: boolean("current").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("recovery_attributions_revision_uq").on(t.paymentFactId, t.revision),
+  uniqueIndex("recovery_attributions_current_uq").on(t.paymentFactId).where(sql`current`),
+]);
+
+export const paymentLedgerCoverage = pgTable("payment_ledger_coverage", {
+  connectionId: uuid("connection_id").primaryKey().references(() => stripeConnections.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  credentialsFingerprint: text("credentials_fingerprint").notNull(),
+  cursor: text("cursor"),
+  scanStartedAt: timestamp("scan_started_at", { withTimezone: true }),
+  lastCompleteAt: timestamp("last_complete_at", { withTimezone: true }),
+  coveredThrough: timestamp("covered_through", { withTimezone: true }),
+  failureCode: text("failure_code"),
+});
 
 export const paymentFailures = pgTable("payment_failures", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -190,7 +397,10 @@ export const paymentFailures = pgTable("payment_failures", {
   occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   resolution: text("resolution"), // stripe_auto | our_flow
-}, (t) => [foreignKey({ name: "payment_failures_invoice_connection_fk", columns: [t.invoiceId, t.connectionId], foreignColumns: [invoices.id, invoices.connectionId] }).onDelete("cascade")]);
+}, (t) => [
+  foreignKey({ name: "payment_failures_invoice_connection_fk", columns: [t.invoiceId, t.connectionId], foreignColumns: [invoices.id, invoices.connectionId] }).onDelete("cascade"),
+  index("payment_failures_invoice_activity_idx").on(t.invoiceId, t.connectionId, t.occurredAt.desc()),
+]);
 
 export const dunningRules = pgTable(
   "dunning_rules",
@@ -227,10 +437,13 @@ export const dunningEvents = pgTable("dunning_events", {
   approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   approvalHash: text("approval_hash"),
+  manualSendSnapshot: jsonb("manual_send_snapshot").$type<Record<string, unknown>>(),
   ruleVersion: integer("rule_version").notNull().default(1),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
   attempts: integer("attempts").notNull().default(0),
   cancelReason: text("cancel_reason"),
+  caseReviewRequired: boolean("case_review_required").notNull().default(false),
+  caseReviewVersion: integer("case_review_version").notNull().default(0),
   /** Automation authorization active when this event was enqueued for auto-send. */
   authorizationId: uuid("authorization_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -427,6 +640,45 @@ export const notificationChannels = pgTable("notification_channels", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("notification_channels_org_kind_target_uq").on(t.orgId, t.channel, t.target)]);
 
+export const receivableAlertScanState = pgTable("receivable_alert_scan_state", {
+  key: text("key").primaryKey(),
+  orgId: uuid("org_id").references(() => orgs.id, { onDelete: "cascade" }),
+  cursor: uuid("cursor"),
+});
+
+export const receivableAlerts = pgTable("receivable_alerts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  invoiceId: uuid("invoice_id").references(() => invoices.id, { onDelete: "cascade" }),
+  category: text("category").notNull(),
+  key: text("key").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  href: text("href").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+}, (t) => [
+  uniqueIndex("receivable_alerts_org_key_uq").on(t.orgId, t.key),
+  index("receivable_alerts_org_created_idx").on(t.orgId, t.createdAt.desc()),
+]);
+
+export const receivableAlertDeliveries = pgTable("receivable_alert_deliveries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  alertId: uuid("alert_id").notNull().references(() => receivableAlerts.id, { onDelete: "cascade" }),
+  channelId: uuid("channel_id").notNull().references(() => notificationChannels.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  token: uuid("token"),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  lastError: text("last_error"),
+}, (t) => [
+  uniqueIndex("receivable_alert_delivery_target_uq").on(t.alertId, t.channelId),
+  index("receivable_alert_delivery_due_idx").on(t.status, t.nextAttemptAt),
+]);
+
 export const stripeEvents = pgTable("stripe_events", {
   id: uuid("id").primaryKey().defaultRandom(),
   eventId: text("event_id").notNull().unique(),
@@ -434,11 +686,24 @@ export const stripeEvents = pgTable("stripe_events", {
   source: text("source").notNull().default("connect"),
   livemode: boolean("livemode").notNull().default(false),
   accountId: text("account_id"),
+  connectionId: uuid("connection_id").references(() => stripeConnections.id, { onDelete: "cascade" }),
+  objectId: text("object_id"),
+  apiVersion: text("api_version"),
+  connectionFingerprint: text("connection_fingerprint"),
+  eventCreatedAt: timestamp("event_created_at", { withTimezone: true }),
+  leaseToken: text("lease_token"),
+  leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
   processedAt: timestamp("processed_at", { withTimezone: true }),
   attempts: integer("attempts").notNull().default(0),
   lastError: text("last_error"),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  index("stripe_events_due_idx").on(t.nextAttemptAt).where(
+    sql`${t.connectionId} is not null and ${t.processedAt} is null and ${t.nextAttemptAt} is not null`,
+  ),
+  index("stripe_events_connection_idx").on(t.connectionId),
+]);
 
 /** Server-only provider account and vendor-policy control plane. */
 export const emailProviderAccounts = pgTable("email_provider_accounts", {
@@ -449,6 +714,7 @@ export const emailProviderAccounts = pgTable("email_provider_accounts", {
   credentialRef: text("credential_ref").notNull(),
   policyStatus: text("policy_status").notNull().default("policy_pending"),
   approvalReference: text("approval_reference"),
+  receivablesApproval: jsonb("receivables_approval").$type<Record<string, unknown>>(),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   enabled: boolean("enabled").notNull().default(false),
@@ -727,7 +993,7 @@ export const callOutcomes = pgTable("call_outcomes", {
   promisedDate: timestamp("promised_date", { withTimezone: true }),
   note: text("note"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [index("call_outcomes_invoice_activity_idx").on(t.invoiceId, t.createdAt.desc())]);
 
 export const authTokens = pgTable("auth_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),

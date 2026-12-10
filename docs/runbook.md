@@ -56,9 +56,10 @@
    - Invoices：Read
    - Customers：Read
    - Charges：Read
+   - PaymentIntent 与 Dispute 相关资源：读取权限，按实际端点版本在 Sandbox 核实面板名称和可用性。
    - 其余全部 No access
 4. 客户在 Stripe → Developers → Webhooks 新建端点，填上面的专属地址，订阅
-   `invoice.*` 与 `charge.dispute.created`，复制 signing secret。
+   `invoice.payment_failed`、`invoice.payment_succeeded`、`invoice.payment_action_required`、`invoice.paid`、`invoice.updated`、`invoice.voided`、`invoice.marked_uncollectible`、`charge.dispute.created` 和 `charge.dispute.closed`，复制 signing secret。以该端点的 Stripe API 版本实际可选事件为准。
 5. 客户把 `rk_...` 与 `whsec_...` 粘贴到 Settings 表单。
 6. 服务端行为：
    - 校验前缀，拒绝 `sk_` / `pk_`；
@@ -67,6 +68,13 @@
    - AES-256-GCM 加密后落库（AAD 绑定组织 ID）；
    - 立即触发首次对账；失败会记录安全事件并由每日 Cron 重试。
 7. 未填写 webhook secret 时仍可连接，但只有每日对账能发现新失败，界面会显示警告。
+
+### 第 01 轮 Stripe 事件队列上线
+
+1. 先在隔离 PostgreSQL 16 验证 `0022_stripe_merchant_event_projection`，测试旧事件记录保留、并发认领与迁移后的版本回退。经生产授权后，先应用兼容迁移，再部署能够消费新旧记录的应用。
+2. `STRIPE_MERCHANT_EVENTS_ENABLED` 默认为关闭，此时商户事件经持久账本和统一投影同步处理，完成才返回 2xx。启用后，持久化即返回 2xx，随后由应用或定时任务处理。使用 Stripe Sandbox 核实 BYO 与 OAuth 只读权限、端点实际事件 API 版本、签名投递与重放。读取付款或争议详情的权限不足时，连接页显示同步受限。
+3. 启用后，Webhook 返回 2xx 表示事件已接受。业务结果由账本的处理时间与错误记录确认。Dunning 和 Reconciliation Cron 的 `stripeEvents` 摘要分别报告处理、失败、待处理与耗尽数量。持续积压时先查连接状态、API 读取权限、Worker 健康与最近一次认领结果。
+4. 回退时先关闭异步确认并保留能够消费新记录的应用版本，直到待处理已排空。耗尽项须在回退前完成调查与对账。需要时使用 `BUSINESS_SEND_ENABLED=false` 暂停业务发送。代码回退后保留兼容迁移和账本，避免已经确认的事件失去追踪记录。
 
 ## 4. 故障排查
 

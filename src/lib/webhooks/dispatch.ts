@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, asc, eq, lte } from "drizzle-orm";
 import { db } from "@/db";
+import type { DbExecutor } from "@/db/executor";
 import { webhookDeliveries, webhookEndpoints } from "@/db/schema";
 import { decryptCredential, encryptCredential } from "@/lib/stripe/byo-key";
 import { validateWebhookUrl } from "./url-guard";
@@ -55,32 +56,35 @@ export async function enqueueWebhookEvent(
   try {
     const { tier } = await getOrgTier(orgId);
     if (!tier.outboundWebhooks) return 0;
-    const endpoints = await db
-      .select({ id: webhookEndpoints.id, events: webhookEndpoints.events })
-      .from(webhookEndpoints)
-      .where(and(eq(webhookEndpoints.orgId, orgId), eq(webhookEndpoints.enabled, true)));
-    const subscribed = endpoints.filter((endpoint) => (endpoint.events ?? []).includes(type));
-    if (subscribed.length === 0) return 0;
-
-    const payload = {
-      id: crypto.randomUUID(),
-      type,
-      createdAt: new Date().toISOString(),
-      data,
-    };
-    await db.insert(webhookDeliveries).values(subscribed.map((endpoint) => ({
-      endpointId: endpoint.id,
-      orgId,
-      eventType: type,
-      payload,
-      status: "pending",
-      nextAttemptAt: new Date(),
-    })));
-    return subscribed.length;
+    return await enqueueEligibleWebhookEvent(db, orgId, type, data);
   } catch (error) {
     console.error("[webhook] enqueue failed:", error);
     return 0;
   }
+}
+
+/** Write fan-out inside the caller's transaction after checking org entitlement. */
+export async function enqueueEligibleWebhookEvent(
+  executor: DbExecutor, orgId: string, type: WebhookEventType, data: Record<string, unknown>,
+): Promise<number> {
+  if (!businessSendEnabled()) return 0;
+  const endpoints = await executor
+    .select({ id: webhookEndpoints.id, events: webhookEndpoints.events })
+    .from(webhookEndpoints)
+    .where(and(eq(webhookEndpoints.orgId, orgId), eq(webhookEndpoints.enabled, true)));
+  const subscribed = endpoints.filter((endpoint) => (endpoint.events ?? []).includes(type));
+  if (subscribed.length === 0) return 0;
+
+  const payload = { id: crypto.randomUUID(), type, createdAt: new Date().toISOString(), data };
+  await executor.insert(webhookDeliveries).values(subscribed.map((endpoint) => ({
+    endpointId: endpoint.id,
+    orgId,
+    eventType: type,
+    payload,
+    status: "pending",
+    nextAttemptAt: new Date(),
+  })));
+  return subscribed.length;
 }
 
 export interface DeliveryOutcome {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invoiceDueDate, selectedApprovalIds, aggregateDeliveryStatus } from "@/lib/dunning/business-safety";
+import { invoiceDueDate, selectedApprovalIds, aggregateDeliveryStatus, stripeCollectionHold } from "@/lib/dunning/business-safety";
 
 describe("business boundary decisions", () => {
   it("anchors invoices without a due date to finalization, then creation", () => {
@@ -15,5 +15,11 @@ describe("business boundary decisions", () => {
     expect(aggregateDeliveryStatus(["sent", "unknown"])).toBe("partially_sent");
     expect(aggregateDeliveryStatus(["sent", "sent"])).toBe("sent");
     expect(aggregateDeliveryStatus(["failed", "unknown"])).toBe("failed");
+  });
+  it("holds missing primary recipients and unconfirmed Stripe dispute or payment context", () => {
+    expect(stripeCollectionHold("", null)).toBe("customer_email_missing");
+    expect(stripeCollectionHold("buyer@example.com", { disputeState: "unknown" })).toBe("stripe_context_unavailable");
+    expect(stripeCollectionHold("buyer@example.com", { paymentContextStatus: "permission_limited" })).toBe("stripe_context_unavailable");
+    expect(stripeCollectionHold("buyer@example.com", null)).toBeNull();
   });
 });

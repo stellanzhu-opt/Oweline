@@ -7,6 +7,7 @@ import {
   type AutoSendSnapshot,
 } from "@/lib/dunning/automation-auth";
 import { LEGAL_DOCS, LEGAL_KINDS } from "@/content/legal";
+import { DUNNING_TEMPLATE_VERSION } from "@/lib/email/templates";
 import {
   LEGAL_DOC_VERSION,
   LEGAL_SET_VERSION,
@@ -17,6 +18,9 @@ const org = { brandName: "Acme", replyToEmail: "billing@acme.com" };
 
 const baseSnapshot: AutoSendSnapshot = {
   category: "invoice_unpaid",
+  templateVersion: DUNNING_TEMPLATE_VERSION,
+  allowedActions: ["pay_invoice"],
+  instruction: null,
   steps: [
     { offsetDays: 3, tone: "friendly" },
     { offsetDays: 10, tone: "firm" },
@@ -81,6 +85,14 @@ describe("automatic-sending authorization snapshots", () => {
   it("fails closed when the template changes", () => {
     const tampered = { ...baseSnapshot, templateHashes: { ...baseSnapshot.templateHashes, friendly: "deadbeef" } };
     expect(snapshotCoversRule(tampered, baseRule, org)).toBe(false);
+  });
+
+  it("requires a current version and covers only the approved action and instruction", () => {
+    const fresh = buildAutoSendSnapshot(org, "invoice_unpaid", [baseRule]);
+    expect(snapshotCoversRule(fresh, baseRule, org, "pay_invoice")).toBe(true);
+    expect(snapshotCoversRule(fresh, baseRule, org, "wait_retry")).toBe(false);
+    expect(snapshotCoversRule(fresh, baseRule, { ...org, dunningInstruction: "include_po" }, "pay_invoice")).toBe(false);
+    expect(snapshotCoversRule({ ...fresh, templateVersion: undefined }, baseRule, org, "pay_invoice")).toBe(false);
   });
 
   it("fails closed when the amount scope widens, allows narrowing", () => {

@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { DEMO_ORG_ID } from "@/db/seed";
 import { invoices, paymentFailures, auditReports, orgs, stripeConnections } from "@/db/schema";
 import { daysBetween } from "@/lib/utils";
+import { getRecentRecoverySummary, type RecoverySummary } from "@/lib/reports/recovery-summary";
 
 export const AUDIT_REPORT_TTL_DAYS = 30;
 
@@ -19,6 +20,8 @@ export interface HealthSummary {
   ourFlowCount: number;
   stripeAutoRatio: number;
   expiresAt?: string;
+  paymentEvidence?: RecoverySummary | null;
+  balanceByCurrency?: { currency: string; outstanding: number; overdue: number }[];
 }
 
 export const DEMO_HEALTH_SUMMARY: HealthSummary = {
@@ -41,6 +44,7 @@ export const DEMO_HEALTH_SUMMARY: HealthSummary = {
 
 export async function computeHealthSummary(orgId: string, windowDays = 90): Promise<HealthSummary> {
   const cutoff = new Date(Date.now() - windowDays * 86_400_000);
+  const paymentEvidence = await getRecentRecoverySummary(orgId, windowDays);
   const connections = await db
     .select({ id: stripeConnections.id })
     .from(stripeConnections)
@@ -78,6 +82,7 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
 
   let outstanding = 0;
   let overdue = 0;
+  const balanceByCurrency = new Map<string, { currency: string; outstanding: number; overdue: number }>();
   const buckets = [
     { label: "0–30 days", max: 30, totalCents: 0, count: 0 },
     { label: "31–60 days", max: 60, totalCents: 0, count: 0 },
@@ -85,12 +90,17 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
   ];
   for (const inv of invRows) {
     if (inv.status !== "open") continue;
-    outstanding += inv.amountDue;
+    const balance = balanceByCurrency.get(inv.currency) ?? { currency: inv.currency, outstanding: 0, overdue: 0 };
+    balance.outstanding += inv.amountRemaining;
+    balanceByCurrency.set(inv.currency, balance);
+    if (inv.currency === "usd") outstanding += inv.amountRemaining;
     const over = daysBetween(new Date(), inv.dueDate);
     if (over > 0) {
-      overdue += inv.amountDue;
+      balance.overdue += inv.amountRemaining;
+      if (inv.currency !== "usd") continue;
+      overdue += inv.amountRemaining;
       const bucket = buckets.find((candidate) => over <= candidate.max)!;
-      bucket.totalCents += inv.amountDue;
+      bucket.totalCents += inv.amountRemaining;
       bucket.count++;
     }
   }
@@ -101,6 +111,7 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
       resolution: paymentFailures.resolution,
       invoiceId: paymentFailures.invoiceId,
       amountDue: invoices.amountDue,
+      currency: invoices.currency,
     })
     .from(paymentFailures)
     .innerJoin(invoices, eq(invoices.id, paymentFailures.invoiceId))
@@ -108,9 +119,11 @@ export async function computeHealthSummary(orgId: string, windowDays = 90): Prom
   const resolved = failureRows.filter((failure) => failure.resolvedAt);
   const stripeAuto = resolved.filter((failure) => failure.resolution === "stripe_auto").length;
   const ourFlow = resolved.filter((failure) => failure.resolution === "our_flow").length;
-  const failedInvoiceAmounts = new Map(failureRows.map((failure) => [failure.invoiceId, failure.amountDue]));
+  const failedInvoiceAmounts = new Map(failureRows.filter((failure) => failure.currency === "usd").map((failure) => [failure.invoiceId, failure.amountDue]));
 
   return {
+    paymentEvidence,
+    balanceByCurrency: [...balanceByCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency)),
     windowDays,
     invoiceCount: invRows.length,
     outstandingTotalCents: outstanding,

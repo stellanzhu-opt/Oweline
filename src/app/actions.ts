@@ -8,9 +8,14 @@ import { db, getReadyDb } from "@/db";
 import { signIn, signOut, DEMO_EMAIL, DEMO_PASSWORD } from "@/auth";
 import { orgs, stripeConnections, dunningRules, dunningEvents, entitlementSegments, plansBilling, users, customers, invoices, paymentFailures, notificationChannels, callOutcomes, trialLedger, webhookEndpoints, webhookDeliveries, userConsents, legalSets, userLegalAcceptances, userMfa, accounts, stripeAuthorizations, automationAuthorizations, mailboxConnections } from "@/db/schema";
 import { getProviderForConnection } from "@/lib/stripe/provider";
+import { DUNNING_INSTRUCTIONS, type DunningInstruction } from "@/lib/email/templates";
+import { importHistoricalInvoice } from "@/lib/stripe/backfill";
 import { simulateConnect, simulateDisconnect, buildSimulatedEvent } from "@/lib/stripe/mock";
 import { handleStripeEvent } from "@/lib/stripe/events";
 import { runDunningCycle, approveAndSend, skipEvent } from "@/lib/dunning/engine";
+import { mutateCase } from "@/lib/receivables/cases";
+import { caseWorkflowEnabled } from "@/lib/receivables/case-rollout";
+import { receivableCases } from "@/db/schema";
 import { runHealthCheck } from "@/lib/audit";
 import { hashPassword, signToken, verifyPassword, verifyToken } from "@/lib/crypto";
 import { requireOrg, getSessionOrg, isEventOwnedByOrg, isInvoiceOwnedByOrg } from "@/lib/org";
@@ -57,9 +62,11 @@ import { parseDisplayName, type ProfileUpdateState } from "@/lib/security/profil
 import { createPasswordSetupChallenge, PASSWORD_SETUP_COOKIE, verifyPasswordSetupCode } from "@/lib/security/password-setup";
 import { GOOGLE_LINK_COOKIE, getPendingOAuth, isGoogleOAuthConfigured } from "@/lib/security/google-oauth";
 import { createAccountWorkspace } from "@/lib/security/signup";
+import { insertReceivablesEvent, recordReceivablesEvent } from "@/lib/receivables-telemetry";
+import { workbenchEnabled } from "@/lib/receivables/rollout";
 import { getOwnerOrgId, startSelfServeCheckout } from "@/lib/billing/checkout";
 import { probeRestrictedKey, saveByoConnection } from "@/lib/stripe/connect";
-import { requiresWebhookSecret, validateByoKey } from "@/lib/stripe/byo-key";
+import { isByoConnection, requiresWebhookSecret, validateByoKey } from "@/lib/stripe/byo-key";
 import {
   resolveSenderIdentity,
   sanitizeSenderDisplayName,
@@ -678,6 +685,7 @@ export async function completeSignupAction(formData: FormData) {
         await tx.update(trialLedger).set({ userId: user.id, orgId: org.id, abuseKey }).where(eq(trialLedger.id, priorTrial.id));
       } else {
         await tx.insert(trialLedger).values({ userId: user.id, orgId: org.id, emailNormalized: email, abuseKey });
+        await insertReceivablesEvent(tx, { event: "trial_started", orgId: org.id, dedupeKey: "first" });
       }
       await tx.insert(userConsents).values([
         { userId: user.id, document: "terms", version: TERMS_VERSION },
@@ -707,6 +715,7 @@ export async function completeSignupAction(formData: FormData) {
   }
 
   await attachChallengeToUser(challenge.id, userId!);
+  await recordReceivablesEvent({ event: "signup_completed", orgId: organizationId!, dedupeKey: "first" });
   await ensureDefaultRules(organizationId!);
   await recordSecurityEvent({
     type: "signup.created",
@@ -780,6 +789,7 @@ export async function completeGoogleSignupAction(formData: FormData) {
     userAgentHash: identity.userAgentHash,
     metadata: { method: "google", trial: !created.hadPriorTrial },
   });
+  await recordReceivablesEvent({ event: "signup_completed", orgId: created.orgId, dedupeKey: "first" });
   const preauthToken = createPreauthToken(created.userId);
   await signIn("credentials", { preauthToken, redirectTo: "/dashboard" });
 }
@@ -1085,7 +1095,7 @@ export async function disconnectAction(formData: FormData) {
     ipHash: (await getRequestIdentity()).ipHash,
     revokedBy: (await getCurrentUser())?.user.id ?? null,
   });
-  if (isMockStripeMode()) {
+  if (isMockStripeMode() && !isByoConnection(target.scope)) {
     if (!isLocalMockDeveloperMode()) redirect("/dashboard/settings/connections?error=mock_only");
     await simulateDisconnect(target.id);
   } else {
@@ -1099,8 +1109,12 @@ export async function disconnectAction(formData: FormData) {
         accessTokenEncrypted: null,
         webhookSecretEncrypted: null,
         scope: null,
+        lastSyncAt: null,
+        syncStatus: null,
+        syncDetails: null,
+        syncAttemptedAt: null,
       })
-      .where(eq(stripeConnections.id, target.id));
+      .where(and(eq(stripeConnections.id, target.id), eq(stripeConnections.orgId, org.id)));
   }
   revalidatePath("/dashboard/settings/connections");
   revalidatePath("/dashboard");
@@ -1144,6 +1158,7 @@ export async function connectByoKeyAction(formData: FormData) {
     maxConnections: tier.maxStripeConnections,
   });
   if (!saved.ok) redirect(`/dashboard/settings/connections?error=byo_${saved.reason}`);
+  await recordReceivablesEvent({ event: "stripe_connected", orgId: org.id, dedupeKey: "first" });
 
   await db.insert(stripeAuthorizations).values({
     orgId: org.id,
@@ -1169,7 +1184,8 @@ export async function connectByoKeyAction(formData: FormData) {
   if (conn?.status === "active") {
     try {
       const provider = await getProviderForConnection(conn);
-      await provider.reconcile(conn.id);
+      const result = await provider.reconcile(conn.id);
+      firstSyncFailed = result.syncStatus === "partial" || result.syncStatus === "permission_limited";
     } catch {
       // Connection is stored and will be retried by the reconcile cron; the
       // first sync failing must not silently look like a successful link.
@@ -1184,6 +1200,9 @@ export async function connectByoKeyAction(formData: FormData) {
 
   revalidatePath("/dashboard/settings/connections");
   revalidatePath("/dashboard");
+  if (workbenchEnabled(org.id) && !firstSyncFailed && !requiresWebhookSecret(webhookSecret)) {
+    redirect("/dashboard/receivables");
+  }
   redirect(
     firstSyncFailed
       ? "/dashboard/settings/connections?connected=1&warning=first_sync_failed"
@@ -1200,16 +1219,18 @@ export async function runReconcileAction() {
     redirect("/dashboard/settings/connections?error=not_connected");
   }
   let synced = 0;
-  let failed = false;
+  let syncIssue: "failed" | "partial" | "permission_limited" | undefined;
   try {
     const provider = await getProviderForConnection(conn);
-    ({ synced } = await provider.reconcile(conn.id));
+    const result = await provider.reconcile(conn.id);
+    synced = result.synced;
+    if (result.syncStatus === "partial" || result.syncStatus === "permission_limited") syncIssue = result.syncStatus;
   } catch {
-    failed = true;
+    syncIssue = "failed";
   }
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/settings/connections");
-  redirect(failed ? "/dashboard?sync=failed" : `/dashboard?synced=${synced}`);
+  redirect(syncIssue ? `/dashboard?sync=${syncIssue}` : `/dashboard?synced=${synced}`);
 }
 
 export async function simulateEventAction(formData: FormData) {
@@ -1239,7 +1260,9 @@ export async function approveEventAction(formData: FormData) {
   const currentUser = await requireCurrentUser();
   const id = formData.get("eventId") as string;
   if (!id || !(await isEventOwnedByOrg(id, org.id))) return;
-  await approveAndSend(id, currentUser.user.id);
+  const hash = String(formData.get("reviewedHash") ?? "");
+  if (!/^[a-f0-9]{64}$/.test(hash)) return;
+  await approveAndSend(id, currentUser.user.id, hash);
   revalidatePath("/dashboard/approvals");
   revalidatePath("/dashboard/outbox");
 }
@@ -1260,7 +1283,10 @@ export async function batchApproveAction(formData: FormData) {
     .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
     .where(and(eq(dunningRules.orgId, org.id), eq(dunningRules.tone, tone), eq(dunningEvents.status, "awaiting_approval"), inArray(dunningEvents.id, eventIds)))
     .limit(50);
-  for (const r of rows) await approveAndSend(r.id, currentUser.user.id);
+  for (const r of rows) {
+    const hash = String(formData.get(`reviewedHash:${r.id}`) ?? "");
+    if (/^[a-f0-9]{64}$/.test(hash)) await approveAndSend(r.id, currentUser.user.id, hash);
+  }
   revalidatePath("/dashboard/approvals");
   revalidatePath("/dashboard/outbox");
 }
@@ -1418,8 +1444,10 @@ export async function holdEventAction(formData: FormData) {
   if (!eventId || !(await isEventOwnedByOrg(eventId, org.id))) return;
   const [ev] = await db.select().from(dunningEvents).where(eq(dunningEvents.id, eventId)).limit(1);
   if (!ev) return;
-  await db.update(invoices).set({ promisedPaymentDate: new Date(Date.now() + 7 * 86_400_000) }).where(eq(invoices.id, ev.invoiceId));
-  await db.update(dunningEvents).set({ status: "paused" }).where(eq(dunningEvents.id, eventId));
+  const dueDate = new Intl.DateTimeFormat("sv-SE", { timeZone: org.timezone || "UTC", dateStyle: "short" })
+    .format(new Date(Date.now() + 7 * 86_400_000));
+  await mutateCase({ orgId: org.id, actorId: org.ownerUserId, invoiceId: ev.invoiceId,
+    requestKey: `legacy-pause:${eventId}:${dueDate}`, change: { type: "pause_internal", dueDate } });
   revalidatePath("/dashboard/approvals");
 }
 
@@ -1552,6 +1580,15 @@ export async function toggleAutoApproveAction(formData: FormData) {
 }
 
 /** Global pause: events not yet in `sending` stop immediately (engine re-checks org.sendingStatus). */
+export async function saveDunningInstructionAction(formData: FormData) {
+  const org = await requireOrgCapability("manageRules");
+  const value = formData.get("instruction");
+  if (typeof value !== "string" || (value && !Object.hasOwn(DUNNING_INSTRUCTIONS, value))) return;
+  await db.update(orgs).set({ dunningInstruction: value ? value as DunningInstruction : null }).where(eq(orgs.id, org.id));
+  revalidatePath("/dashboard/settings/automation");
+  revalidatePath("/dashboard/approvals");
+}
+
 export async function pauseSendingAction() {
   const org = await requireOrgCapability("autoApprove");
   await requireRecentStepUp();
@@ -2813,59 +2850,7 @@ export async function runBackfillAction(formData: FormData) {
   const list = await provider.fetchHistoricalInvoices(conn.id);
   let imported = 0;
   for (const h of list) {
-    // Resolve or create the customer
-    let customerId: string | undefined;
-    if (h.stripeCustomerId) {
-      const [cust] = await db
-        .insert(customers)
-        .values({ connectionId: conn.id, stripeCustomerId: h.stripeCustomerId, email: h.customerEmail, name: h.customerName ?? null })
-        .onConflictDoUpdate({ target: [customers.connectionId, customers.stripeCustomerId], set: { email: h.customerEmail } })
-        .returning({ id: customers.id });
-      customerId = cust?.id;
-    } else {
-      const [cust] = await db
-        .insert(customers)
-        .values({ connectionId: conn.id, email: h.customerEmail, name: h.customerName ?? null })
-        .returning({ id: customers.id });
-      customerId = cust?.id;
-    }
-    if (!customerId) continue;
-
-    const [existing] = await db.select({ id: invoices.id, backfillStatus: invoices.backfillStatus }).from(invoices).where(eq(invoices.stripeInvoiceId, h.stripeInvoiceId)).limit(1);
-    if (existing) {
-      // Re-import is idempotent: never resurrect confirmed or paid rows.
-      if (existing.backfillStatus === "confirmed") continue;
-      if (existing.backfillStatus === null) {
-        await db.update(invoices).set({ backfillStatus: "imported" }).where(eq(invoices.id, existing.id));
-        imported++;
-      }
-    } else {
-      await db.insert(invoices).values({
-        connectionId: conn.id,
-        stripeInvoiceId: h.stripeInvoiceId,
-        customerId,
-        amountDue: h.amountDue,
-        amountTotal: h.amountTotal,
-        amountRemaining: h.amountRemaining,
-        currency: h.currency ?? "usd",
-        status: h.status,
-        dueDate: h.dueDate,
-        hostedUrl: h.hostedUrl ?? null,
-        createdAtStripe: h.createdAtStripe,
-        backfillStatus: "imported",
-      });
-      if (h.declineCode) {
-        const { classifyDecline } = await import("@/lib/stripe/classify");
-        await db.insert(paymentFailures).values({
-          connectionId: conn.id,
-          invoiceId: (await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.stripeInvoiceId, h.stripeInvoiceId)).limit(1))[0].id,
-          declineCode: h.declineCode,
-          failureCategory: classifyDecline(h.declineCode),
-          occurredAt: h.createdAtStripe,
-        });
-      }
-      imported++;
-    }
+    if (await importHistoricalInvoice(conn, h)) imported++;
   }
   redirect("/dashboard/backfill?imported=" + imported);
 }
@@ -2918,18 +2903,33 @@ export async function callOutcomeAction(formData: FormData) {
   const invoiceId = String(formData.get("invoiceId") ?? "");
   const outcome = String(formData.get("outcome") ?? "");
   const promisedRaw = String(formData.get("promisedDate") ?? "");
-  const note = String(formData.get("note") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim().slice(0, 1000);
   if (!invoiceId || !["connected", "promised", "no_answer"].includes(outcome)) return;
   if (!(await isInvoiceOwnedByOrg(invoiceId, org.id))) return;
-  const promisedDate = outcome === "promised" && promisedRaw ? new Date(promisedRaw) : null;
-  await db.insert(callOutcomes).values({ invoiceId, outcome, promisedDate, note: note || null });
-  if (promisedDate) {
-    await db.update(invoices).set({ promisedPaymentDate: promisedDate }).where(eq(invoices.id, invoiceId));
-    // Only a FUTURE promise pauses emails; a past date is recorded but must not
-    // strand events in a permanently paused state (engine resume channel agrees).
-    if (promisedDate.getTime() > Date.now()) {
-      await db.update(dunningEvents).set({ status: "paused" }).where(and(eq(dunningEvents.invoiceId, invoiceId), inArray(dunningEvents.status, ["awaiting_approval", "pending"])));
-    }
+  const promisedDate = outcome === "promised" && /^\d{4}-\d{2}-\d{2}$/.test(promisedRaw) ? new Date(promisedRaw) : null;
+  if (outcome === "promised" && (!promisedDate || !Number.isFinite(promisedDate.getTime())
+    || promisedDate.toISOString().slice(0, 10) !== promisedRaw)) return;
+  if (promisedDate && caseWorkflowEnabled(org.id)) {
+    const rawAmount = String(formData.get("promiseAmount") ?? "");
+    if (!/^\d+$/.test(rawAmount) || !Number.isSafeInteger(Number(rawAmount)) || Number(rawAmount) < 1) return;
+    await mutateCase({ orgId: org.id, actorId: org.ownerUserId, invoiceId,
+      requestKey: `legacy-call:${invoiceId}:${promisedRaw}:${rawAmount}`,
+      change: { type: "create_promise", dueDate: promisedRaw, amount: Number(rawAmount), source: "phone", note },
+      onApplied: async (tx) => { await tx.insert(callOutcomes).values({ invoiceId, outcome, promisedDate, note: note || null }); } });
+  } else {
+    await db.transaction(async (tx) => {
+      const [owned] = await tx.select({ id: invoices.id, status: invoices.status }).from(invoices)
+        .innerJoin(stripeConnections, eq(invoices.connectionId, stripeConnections.id))
+        .where(and(eq(invoices.id, invoiceId), eq(stripeConnections.orgId, org.id))).for("update");
+      if (!owned || (promisedDate && owned.status !== "open")) return;
+      await tx.insert(callOutcomes).values({ invoiceId, outcome, promisedDate, note: note || null });
+      if (promisedDate) {
+        const [active] = await tx.select({ id: receivableCases.id }).from(receivableCases)
+          .where(and(eq(receivableCases.orgId, org.id), eq(receivableCases.invoiceId, invoiceId),
+            eq(receivableCases.kind, "promise"), eq(receivableCases.status, "active"))).limit(1);
+        if (!active) await tx.update(invoices).set({ promisedPaymentDate: promisedDate }).where(eq(invoices.id, invoiceId));
+      }
+    });
   }
   revalidatePath("/dashboard");
 }

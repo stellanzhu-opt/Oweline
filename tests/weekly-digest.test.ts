@@ -1,9 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/db", () => ({ db: { update: () => { throw new Error("Unexpected database access"); } } }));
-import { bucketAging, isDigestDue, runWeeklyDigestForOrg } from "@/lib/reports/weekly-digest";
+import { bucketAging, formatDigestSummary, isDigestDue, runWeeklyDigestForOrg } from "@/lib/reports/weekly-digest";
 
 const DAY = 86_400_000;
 const now = new Date("2026-06-30T00:00:00.000Z");
+
+it("reports the two historical payment buckets without inferring recovery causality", () => {
+  const summary = formatDigestSummary({
+    periodStart: now, periodEnd: now,
+    overdueTotalCents: 0, aging: { d0_30: 0, d31_60: 0, d61plus: 0 },
+    recoveredTotalCents: 1000, recoveredStripeAutoCents: 400, recoveredOurFlowCents: 600,
+    newFailures: 0, resolvedFailures: 2, pendingApprovals: 0, topCustomers: [],
+    health: { dueTasks: 2, promises: 3, exceptions: 4, syncIssues: 1, deliveryFailures: 5 },
+  }, (cents) => `USD ${cents / 100}`);
+
+  expect(summary).toContain("Paid this week: USD 10");
+  expect(summary).toContain("Legacy");
+  expect(summary).toContain("Due tasks: 2 · active promises: 3 · affected invoices: 4");
+  expect(summary).toContain("Stripe connections needing review: 1 · recent delivery failures: 5");
+  expect(summary).toContain("Oweline follow-up observed within 14 days before payment: USD 6");
+  expect(summary).toContain("No Oweline follow-up observed in that window: USD 4");
+});
 
 it("blocks manual digests before touching storage when business sending is disabled", async () => {
   const previous = process.env.BUSINESS_SEND_ENABLED;

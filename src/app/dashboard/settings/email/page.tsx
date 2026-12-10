@@ -44,7 +44,7 @@ import {
   isMailboxTestable,
   mailboxValidationOrigin,
 } from "@/lib/email/mailbox-readiness";
-import { mailboxProviderApproval, merchantMailApproval, policyReviewFresh } from "@/lib/email/provider-policy";
+import { mailboxProviderApproval, merchantMailApproval, policyReviewFresh, providerAllowsReceivables } from "@/lib/email/provider-policy";
 import { isGmailSendConfigured } from "@/lib/email/gmail-service";
 import { isGraphSendConfigured } from "@/lib/email/graph-service";
 import { SMTP_PRESETS } from "@/lib/email/smtp";
@@ -224,6 +224,9 @@ export default async function EmailSettingsPage({
   const policyFresh = activeProviderPolicy.account
     ? policyReviewFresh(activeProviderPolicy.account)
     : false;
+  const receivablesApproved = resolved.ok && await providerAllowsReceivables(
+    resolved.identity.providerAccountId, resolved.identity.provider, resolved.identity.transportKind,
+  );
   const gmailConfigured = isGmailSendConfigured();
   const gmailPolicy = await mailboxProviderApproval("google");
   const graphConfigured = isGraphSendConfigured();
@@ -331,10 +334,16 @@ export default async function EmailSettingsPage({
             [lang === "zh" ? "发件身份" : "From identity", resolved.ok ? resolved.identity.fromEmail : resolved.reason],
             [lang === "zh" ? "回复邮箱" : "Reply-To", resolved.ok ? resolved.identity.replyToEmail : "Action required"],
             [
-              lang === "zh" ? "当前通道政策" : "Active transport policy",
+              lang === "zh" ? "当前通道通用审核" : "General transport review",
               activeProviderPolicy.ok
                 ? (policyFresh ? (lang === "zh" ? "已批准" : "Approved") : (lang === "zh" ? "仅开发环境" : "Development only"))
                 : (lang === "zh" ? "已阻止" : "Blocked"),
+            ],
+            [
+              lang === "zh" ? "商业应收提醒许可" : "Receivables approval",
+              receivablesApproved
+                ? (lang === "zh" ? "用途凭证有效" : "Purpose evidence valid")
+                : (lang === "zh" ? "缺少有效用途凭证" : "Valid purpose evidence required"),
             ],
             [lang === "zh" ? "套餐资格" : "Plan eligibility", tier.customSendingDomain ? tier.label : "Starter · platform only"],
           ].map(([label, value]) => (

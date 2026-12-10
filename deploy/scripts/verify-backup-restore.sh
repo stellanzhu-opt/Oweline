@@ -51,14 +51,23 @@ done
 [[ -r "${KEY_FILE}" ]] || { echo "key file not readable: ${KEY_FILE}" >&2; exit 1; }
 [[ -f "${CRYPTO_TOOL}" ]] || { echo "missing ${CRYPTO_TOOL}" >&2; exit 1; }
 [[ "${SCRATCH_PORT}" != "${PRODUCTION_PORT}" ]] || { echo "scratch port must differ from the production port" >&2; exit 1; }
-[[ "${RESTORE_ROOT}" != "${PRODUCTION_PGDATA}" ]] || { echo "scratch directory must differ from the production data directory" >&2; exit 1; }
+RESTORE_PARENT="$(realpath -m -- "${RESTORE_ROOT}")"
+PRODUCTION_ROOT="$(realpath -m -- "${PRODUCTION_PGDATA}")"
+if [[ "${RESTORE_PARENT}" == "/" || "${RESTORE_PARENT}/" == "${PRODUCTION_ROOT}/"* || "${PRODUCTION_ROOT}/" == "${RESTORE_PARENT}/"* ]]; then
+  echo "scratch and production data directories must not overlap" >&2
+  exit 1
+fi
 
 WORKDIR="$(mktemp -d)"
+SCRATCH_ROOT=""
 cleanup() {
-  if [[ -f "${RESTORE_ROOT}/data/postmaster.pid" ]]; then
-    runuser -u postgres -- "${PG_BIN}/pg_ctl" -D "${RESTORE_ROOT}/data" -m immediate -w stop >/dev/null 2>&1 || true
+  if [[ -n "${SCRATCH_ROOT}" && "${SCRATCH_ROOT}" == "${RESTORE_PARENT}"/oweline-restore.* ]]; then
+    if [[ -f "${SCRATCH_ROOT}/data/postmaster.pid" ]]; then
+      runuser -u postgres -- "${PG_BIN}/pg_ctl" -D "${SCRATCH_ROOT}/data" -m immediate -w stop >/dev/null 2>&1 || true
+    fi
+    rm -rf -- "${SCRATCH_ROOT}"
   fi
-  rm -rf "${RESTORE_ROOT}" "${WORKDIR}"
+  rm -rf -- "${WORKDIR}"
 }
 trap cleanup EXIT
 
@@ -105,19 +114,16 @@ echo "==> decrypting to a protected temporary file"
 
 # ---------------------------------------------------------------- isolated cluster
 echo "==> starting an isolated PostgreSQL cluster on port ${SCRATCH_PORT}"
-rm -rf "${RESTORE_ROOT}"
-install -d -o postgres -g postgres -m 0700 "${RESTORE_ROOT}"
-install -d -o postgres -g postgres -m 0755 "${RESTORE_ROOT}/data"
-install -d -o postgres -g postgres -m 0755 "${RESTORE_ROOT}/sock"
-runuser -u postgres -- "${PG_BIN}/initdb" -D "${RESTORE_ROOT}/data" --auth=trust --encoding=UTF8 >/dev/null
-runuser -u postgres -- "${PG_BIN}/pg_ctl" -D "${RESTORE_ROOT}/data" -w \
-  -o "-p ${SCRATCH_PORT} -c listen_addresses='' -c unix_socket_directories=${RESTORE_ROOT}/sock" start >/dev/null
-
-SOCK="${RESTORE_ROOT}/sock"
-cleanup_cluster() {
-  runuser -u postgres -- "${PG_BIN}/pg_ctl" -D "${RESTORE_ROOT}/data" -m immediate -w stop >/dev/null 2>&1 || true
-}
-trap 'cleanup_cluster; cleanup' EXIT
+if [[ ! -d "${RESTORE_PARENT}" ]]; then
+  install -d -o postgres -g postgres -m 0700 "${RESTORE_PARENT}"
+fi
+SCRATCH_ROOT="$(mktemp -d "${RESTORE_PARENT}/oweline-restore.XXXXXX")"
+chown postgres:postgres "${SCRATCH_ROOT}"
+install -d -o postgres -g postgres -m 0700 "${SCRATCH_ROOT}/data" "${SCRATCH_ROOT}/sock"
+runuser -u postgres -- "${PG_BIN}/initdb" -D "${SCRATCH_ROOT}/data" --auth=trust --encoding=UTF8 >/dev/null
+SOCK="${SCRATCH_ROOT}/sock"
+runuser -u postgres -- "${PG_BIN}/pg_ctl" -D "${SCRATCH_ROOT}/data" -w \
+  -o "-p ${SCRATCH_PORT} -c listen_addresses='' -c unix_socket_directories='${SOCK}'" start >/dev/null
 
 runuser -u postgres -- "${PG_BIN}/createdb" -h "${SOCK}" -p "${SCRATCH_PORT}" -U postgres restore_check
 echo "==> restoring into the scratch database"

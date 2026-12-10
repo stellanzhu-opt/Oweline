@@ -7,6 +7,9 @@ import { FileWarning, RefreshCw, CalendarX, Ban } from "lucide-react";
 import { createRuleAction, saveRulesAction, toggleAutoApproveAction, addPreDueRemindersAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Select, Input, Label, Badge } from "@/components/ui";
 import { getLang, createT, type DictKey } from "@/i18n";
+import { getRecentRecoverySummary, getRecoveryByCategory } from "@/lib/reports/recovery-summary";
+import { RecoverySummaryPanel } from "@/components/recovery-summary";
+import { formatMoney } from "@/lib/utils";
 import { canDelegateCategory } from "@/lib/plans/delegation";
 import { getOrgTier } from "@/lib/plans/plan";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -34,6 +37,8 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
   const t = createT(lang);
   const so = await getSessionOrg();
   if (!so) redirect("/login");
+  const recovery = await getRecentRecoverySummary(so.org.id);
+  const paidByLedger = recovery?.basis === "ledger" ? await getRecoveryByCategory(so.org.id, recovery) : null;
   const rules = await db.select().from(dunningRules).where(eq(dunningRules.orgId, so.org.id)).orderBy(asc(dunningRules.category), asc(dunningRules.offsetDays));
   const { tier } = await getOrgTier(so.org.id);
   // Rules left disabled because the current plan caps rules per category. They
@@ -82,6 +87,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
         <p className="text-sm text-muted-foreground">{t("rl.sub")}</p>
       </div>
 
+      {recovery && <RecoverySummaryPanel summary={recovery} zh={lang === "zh"} />}
       {overCapCount > 0 && (
         <div className="rounded-lg border border-warning/25 bg-warning/10 p-4 text-sm text-warning">
           {t("rl.overCapNotice", { count: overCapCount, cap: tier.maxRulesPerCategory })}
@@ -119,7 +125,8 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
               <div key={cat} className="flex items-center justify-between rounded-lg border border-border p-3">
                 <div>
                   <p className="text-sm font-medium capitalize">{cat.replace("_", " ")}</p>
-                  <p className="text-xs text-muted-foreground">{sent} sent · {paid} paid after our email</p>
+                  <p className="text-xs text-muted-foreground">{sent} {lang === "zh" ? "已发送" : "sent"} · {paid} {lang === "zh" ? "付款前观察到邮件（Legacy）" : "payments after an observed email (Legacy)"}</p>
+                  {paidByLedger && <p className="text-xs text-muted-foreground">{lang === "zh" ? "关联付款（台账）" : "Associated payments (ledger)"} · {paidByLedger.filter((row) => row.category === cat).map((row) => formatMoney(Number(row.amount), row.currency)).join(" / ") || "—"}</p>}
                 </div>
                 {anyApproval ? (
                   canDelegate ? (

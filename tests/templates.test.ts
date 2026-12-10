@@ -14,6 +14,7 @@ describe("buildDunningEmail injection guard", () => {
     invoiceRef: "#0001",
     amountDueCents: 12500,
     dueDate: new Date("2026-01-15T00:00:00Z"),
+    now: new Date("2026-01-10T00:00:00Z"),
     hostedUrl: "https://invoice.stripe.com/i/test",
     tone: "friendly" as const,
     category: "soft",
@@ -63,5 +64,24 @@ describe("buildDunningEmail injection guard", () => {
     });
     expect(subject).not.toContain("\r");
     expect(subject).not.toContain("\n");
+  });
+
+  it("renders the same neutral retry instruction in HTML and plain text", () => {
+    const { subject, html, text } = buildDunningEmail({ ...base, action: "wait_retry", tone: "final", instruction: "include_po" });
+    expect(subject).not.toMatch(/past due/i);
+    for (const body of [html, text]) {
+      expect(body).toContain("A payment retry is scheduled");
+      expect(body).toContain("purchase order number");
+      expect(body).not.toMatch(/pause work|escalate|retry your payment/i);
+    }
+  });
+
+  it("uses an authentication CTA only with a usable Stripe invoice link", () => {
+    expect(buildDunningEmail({ ...base, action: "authenticate" }).text).toContain("Complete payment authentication");
+    const { html, text } = buildDunningEmail({ ...base, action: "authenticate", hostedUrl: "https://invoice.stripe.com.example.com/i/test" });
+    expect(html).not.toContain("stripe.com.example.com");
+    expect(text).toContain("Contact the billing team");
+    expect(buildDunningEmail({ ...base, action: "authenticate", now: new Date("2026-03-01") }).text)
+      .toContain("Contact the billing team");
   });
 });

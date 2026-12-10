@@ -5,6 +5,7 @@ import {
 } from "@/db/schema";
 import { and, count, desc, eq, gte, ilike, isNotNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { buildFunnel } from "@/lib/admin/funnel";
+import { loadReceivablesCohorts } from "@/lib/admin/receivables-cohorts";
 import { getUserTier, trialDaysLeft } from "@/lib/plans/plan";
 import { TrendChart, CountryPie, SourceBars, type DailyPoint, type SlicePoint } from "@/components/admin/charts";
 import { getLang } from "@/i18n";
@@ -128,6 +129,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     paidUsers: Number(paidAgg?.c ?? 0),
   };
   const funnel = buildFunnel(funnelInput);
+  const cohorts = await loadReceivablesCohorts();
   const funnelLabels: Record<string, string> = zh
     ? { visit: "独立访客", signup: "注册用户", connect: "已连 Stripe", paid: "付费用户" }
     : { visit: "Visitors", signup: "Signups", connect: "Stripe connected", paid: "Paid" };
@@ -277,9 +279,33 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           ))}
         </div>
         <p className="mt-3 text-[11px] text-muted-foreground">
-          {L("另附：付费 / 注册 = ", "Also: paid / signups = ")}
+          {L("另附：注册 / 独立访客 = ", "Also: signups / visitors = ")}
           {funnel.signupRateOfVisitors !== null ? `${funnel.signupRateOfVisitors}%` : "—"}
         </p>
+      </section>
+
+      <section className="rounded-xl border border-border bg-card p-5">
+        <h2 className="mb-2 text-sm font-semibold">{L("应收工作流队列 · 按 UTC 月", "Receivables cohorts · UTC month")}</h2>
+        <p className="mb-3 text-xs text-muted-foreground">{L(
+          "统计已记录的实际事件。首次行动包含审批、承诺、争议或外部付款报告。付费后第 30 天结束才纳入留存分母。",
+          "Uses observed events. First actions include an approval, promise, dispute or external payment report. A paid account enters the D30 denominator after day 30 closes.",
+        )}</p>
+        {cohorts.length === 0 ? <p className="text-sm">{L("等待真实样本", "Awaiting observed activity")}</p> : <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead><tr>{[L("月份", "Month"), L("首次行动 / 注册", "First actions / signups"),
+              L("转付费 / 试用", "Conversions / trials"), L("首次付费", "First paid"),
+              L("D30 活跃 / 已满观察期", "D30 active / mature"), L("已解决账款", "Resolved receivables")].map((label) =>
+              <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
+            <tbody>{cohorts.map((row) => <tr key={row.month} className="border-t border-border">
+              <th scope="row" className="p-2">{row.month}</th>
+              <td className="p-2">{row.signups ? `${row.firstActions} / ${row.signups}` : "—"}</td>
+              <td className="p-2">{row.trials ? `${row.trialsConverted} / ${row.trials}` : "—"}</td>
+              <td className="p-2">{row.paidStarts}</td>
+              <td className="p-2">{row.d30Eligible ? `${row.d30Active} / ${row.d30Eligible}` : L("待观察", "Pending")}</td>
+              <td className="p-2">{row.resolvedCases}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
       </section>
 
       <section className="rounded-xl border border-border bg-card p-5">

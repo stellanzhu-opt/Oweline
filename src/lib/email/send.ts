@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
 import { getOrgTier } from "@/lib/plans/plan";
+import { recordReceivablesEvent } from "@/lib/receivables-telemetry";
 import { releaseSendingBudget, reserveSendingBudget, type SendingBudgetReservation } from "./sending-budget";
 import {
   buildFromHeader,
@@ -18,12 +19,15 @@ import {
 } from "./sending-identity";
 import {
   TransportSendError,
+  type MailPurpose,
   type ImmutableMail,
   type SendResult,
   type TransportKind,
 } from "./transport";
 import { dispatchTransport } from "./transport-router";
 import { BUSINESS_SENDING_DISABLED, businessSendEnabled } from "@/lib/ops-switches";
+import { assertTransportPurpose, RECEIVABLES_POLICY_BLOCKED } from "./provider-policy";
+export { RECEIVABLES_POLICY_BLOCKED } from "./provider-policy";
 
 export { TransportSendError, type SendResult } from "./transport";
 
@@ -32,15 +36,18 @@ export interface SendInput {
   to: string;
   subject: string;
   html: string;
+  text?: string;
   connectionId?: string | null;
   sender?: ResolvedSenderIdentity;
   expectedIdentityHash?: string;
   mailboxId?: string;
   allowUnvalidatedMailbox?: boolean;
   countAgainstBudget?: boolean;
-  purpose?: "customer" | "test" | "system";
+  purpose?: MailPurpose;
   /** Stable key for retry-safe sends. The same key skips an already-sent row. */
   idempotencyKey?: string;
+  /** Rechecks mutable business state after claiming the Outbox entry. */
+  beforeDispatch?: () => Promise<void>;
 }
 
 export class SenderIdentityChangedError extends Error {
@@ -59,6 +66,11 @@ export class SendingBudgetBlockedError extends Error {
 
 function isDeliverableEmail(value: string): boolean {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value) && value.length <= 254;
+}
+
+function isLocallyBlockedDelivery(code: string | null): boolean {
+  return code === RECEIVABLES_POLICY_BLOCKED || code === "approval_changed" || code === "approval_required"
+    || code === "payment_promised" || code === "stripe_context_unavailable" || code === "customer_email_missing";
 }
 
 /**
@@ -101,6 +113,8 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
   });
   if (!resolved.ok) throw new Error(`Sender identity unavailable: ${resolved.reason}`);
   const identity = resolved.identity;
+  const purpose = input.purpose ?? "customer";
+  await assertTransportPurpose(purpose, identity);
   const expectedIdentityHash = input.expectedIdentityHash ?? input.sender?.versionHash;
   if (expectedIdentityHash && expectedIdentityHash !== identity.versionHash) {
     throw new SenderIdentityChangedError();
@@ -118,6 +132,7 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
       to,
       subject: input.subject,
       html,
+      text: input.text,
       transportKind: identity.transportKind,
       providerAccountId: identity.providerAccountId,
       transportConnectionId: identity.transportConnectionId,
@@ -142,218 +157,94 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
     );
   }
 
-  let outboxId: string | undefined;
-  if (input.idempotencyKey) {
-    const [existing] = await db
-      .select({
-        id: emailOutbox.id,
-        orgId: emailOutbox.orgId,
-        toEmail: emailOutbox.toEmail,
-        status: emailOutbox.status,
-        contentHash: emailOutbox.contentHash,
-        fromEmail: emailOutbox.fromEmail,
-        replyToEmail: emailOutbox.replyToEmail,
-        transportKind: emailOutbox.transportKind,
-        identityRevision: emailOutbox.identityRevision,
-        providerMessageId: emailOutbox.providerMessageId,
-        updatedAt: emailOutbox.updatedAt,
-      })
-      .from(emailOutbox)
-      .where(and(
-        eq(emailOutbox.orgId, input.orgId),
-        eq(emailOutbox.idempotencyKey, input.idempotencyKey),
-      ))
-      .limit(1);
-    if (existing && (
-      existing.orgId !== input.orgId
-      || existing.toEmail !== to
-      || existing.contentHash !== contentHash
-      || existing.fromEmail?.toLowerCase() !== identity.fromEmail.toLowerCase()
-      || existing.replyToEmail?.toLowerCase() !== identity.replyToEmail.toLowerCase()
-      || existing.transportKind !== identity.transportKind
-      || existing.identityRevision !== identity.identityRevision
-    )) {
-      throw new Error("Idempotency snapshot collision");
-    }
-    if (existing?.status === "sent") {
-      return {
-        id: existing.id,
-        via: process.env.RESEND_MODE === "live" ? "resend" : "outbox",
-        state: "accepted",
-        status: "skipped",
-        providerMessageId: existing.providerMessageId,
-      };
-    }
-    // A concurrent worker owns a fresh row. After the lease expires, retry
-    // with the same provider idempotency key so a crash cannot permanently
-    // mark an unsent email as delivered.
-    if (existing?.status === "sending") {
-      if (Date.now() - existing.updatedAt.getTime() < 10 * 60_000) {
-        return { id: existing.id, via: "outbox", state: "in_progress", status: "in_progress", providerMessageId: existing.providerMessageId };
-      }
-      const expired = await db.update(emailOutbox).set({
-        status: "unknown",
-        error: "delivery_lease_expired",
-        updatedAt: new Date(),
-      }).where(and(
-        eq(emailOutbox.id, existing.id),
-        eq(emailOutbox.status, "sending"),
-        eq(emailOutbox.updatedAt, existing.updatedAt),
-      )).returning({ id: emailOutbox.id });
-      if (expired.length === 0) {
-        return { id: existing.id, via: "outbox", state: "in_progress", status: "in_progress", providerMessageId: existing.providerMessageId };
-      }
-      return {
-        id: existing.id,
-        via: "outbox",
-        state: "unknown",
-        status: "skipped",
-        providerMessageId: existing.providerMessageId,
-      };
-    }
-    if (existing?.status === "unknown") {
-      return {
-        id: existing.id,
-        via: "outbox",
-        state: "unknown",
-        status: "skipped",
-        providerMessageId: existing.providerMessageId,
-      };
-    }
-    if (existing) {
-      const claimed = await db
-        .update(emailOutbox)
-        .set({ status: "sending", error: null, updatedAt: new Date() })
-        .where(and(
-          eq(emailOutbox.id, existing.id),
-          eq(emailOutbox.status, existing.status),
-        ))
-        .returning({ id: emailOutbox.id });
-      if (claimed.length === 0) {
-        return { id: existing.id, via: "outbox", state: "in_progress", status: "in_progress", providerMessageId: existing.providerMessageId };
-      }
-      outboxId = existing.id;
-    }
+  const mailboxConnectionId = identity.transportKind === "gmail_api"
+    || identity.transportKind === "graph"
+    || identity.transportKind === "smtp" ? identity.transportConnectionId : null;
+  const byoEspConnectionId = identity.transportKind === "byo_esp" ? identity.transportConnectionId : null;
+  const snapshot = {
+    connectionId: input.connectionId ?? identity.connectionId,
+    providerAccountId: identity.providerAccountId,
+    senderDomainId: identity.domainId,
+    mailboxConnectionId,
+    byoEspConnectionId,
+    senderSource: identity.source,
+    transportKind: identity.transportKind,
+    identityRevision: identity.identityRevision,
+    credentialVersion: identity.credentialVersion,
+    contentHash,
+    fromEmail: identity.fromEmail,
+    fromName: identity.fromName,
+    replyToEmail: identity.replyToEmail,
+    subject: input.subject.slice(0, 998).replace(/[\r\n]+/g, " "),
+    html,
+  };
+
+  async function findExisting() {
+    if (!input.idempotencyKey) return undefined;
+    const [existing] = await db.select().from(emailOutbox).where(and(
+      eq(emailOutbox.orgId, input.orgId), eq(emailOutbox.idempotencyKey, input.idempotencyKey),
+    )).limit(1);
+    return existing;
   }
 
-  if (!outboxId) {
-    const [row] = await db
-      .insert(emailOutbox)
-      .values({
-        orgId: input.orgId,
-        connectionId: input.connectionId ?? identity.connectionId,
-        providerAccountId: identity.providerAccountId,
-        senderDomainId: identity.domainId,
-        mailboxConnectionId: identity.transportKind === "gmail_api"
-          || identity.transportKind === "graph"
-          || identity.transportKind === "smtp"
-          ? identity.transportConnectionId
-          : null,
-        byoEspConnectionId: identity.transportKind === "byo_esp"
-          ? identity.transportConnectionId
-          : null,
-        senderSource: identity.source,
-        transportKind: identity.transportKind,
-        identityRevision: identity.identityRevision,
-        credentialVersion: identity.credentialVersion,
-        purpose: input.purpose ?? "customer",
-        contentHash,
-        fromEmail: identity.fromEmail,
-        fromName: identity.fromName,
-        replyToEmail: identity.replyToEmail,
-        toEmail: to,
-        subject: input.subject.slice(0, 998).replace(/[\r\n]+/g, " "),
-        html,
-        status: "sending",
-        idempotencyKey: input.idempotencyKey ?? null,
-      })
-      .onConflictDoNothing()
-      .returning({ id: emailOutbox.id });
-    if (row) {
-      outboxId = row.id;
-    } else if (input.idempotencyKey) {
-      const [existing] = await db
-        .select({
-          id: emailOutbox.id,
-          orgId: emailOutbox.orgId,
-          toEmail: emailOutbox.toEmail,
-          status: emailOutbox.status,
-          contentHash: emailOutbox.contentHash,
-          fromEmail: emailOutbox.fromEmail,
-          replyToEmail: emailOutbox.replyToEmail,
-          transportKind: emailOutbox.transportKind,
-          identityRevision: emailOutbox.identityRevision,
-          providerMessageId: emailOutbox.providerMessageId,
-          updatedAt: emailOutbox.updatedAt,
-        })
-        .from(emailOutbox)
-        .where(and(
-          eq(emailOutbox.orgId, input.orgId),
-          eq(emailOutbox.idempotencyKey, input.idempotencyKey),
-        ))
-        .limit(1);
-      if (!existing) throw new Error("Idempotent outbox insert failed");
-      if (
-        existing.orgId !== input.orgId
-        || existing.toEmail !== to
-        || existing.contentHash !== contentHash
-        || existing.fromEmail?.toLowerCase() !== identity.fromEmail.toLowerCase()
-        || existing.replyToEmail?.toLowerCase() !== identity.replyToEmail.toLowerCase()
-        || existing.transportKind !== identity.transportKind
-        || existing.identityRevision !== identity.identityRevision
-      ) {
-        throw new Error("Idempotency snapshot collision");
-      }
-      if (existing.status === "unknown") {
-        return {
-          id: existing.id,
-          via: "outbox",
-          state: "unknown",
-          status: "skipped",
-          providerMessageId: existing.providerMessageId,
-        };
-      }
-      if (existing.status === "sent") {
-        return { id: existing.id, via: "outbox", state: "accepted", status: "skipped", providerMessageId: existing.providerMessageId };
-      }
-      if (existing.status === "sending") {
-        if (Date.now() - existing.updatedAt.getTime() < 10 * 60_000) {
-          return { id: existing.id, via: "outbox", state: "in_progress", status: "in_progress", providerMessageId: existing.providerMessageId };
-        }
-        const expired = await db.update(emailOutbox).set({
-          status: "unknown",
-          error: "delivery_lease_expired",
-          updatedAt: new Date(),
-        }).where(and(
-          eq(emailOutbox.id, existing.id),
-          eq(emailOutbox.status, "sending"),
-          eq(emailOutbox.updatedAt, existing.updatedAt),
-        )).returning({ id: emailOutbox.id });
-        if (expired.length === 0) {
-          return { id: existing.id, via: "outbox", state: "in_progress", status: "in_progress", providerMessageId: existing.providerMessageId };
-        }
-        return {
-          id: existing.id,
-          via: "outbox",
-          state: "unknown",
-          status: "skipped",
-          providerMessageId: existing.providerMessageId,
-        };
-      } else {
-        const claimed = await db.update(emailOutbox).set({
-          status: "sending",
-          error: null,
-          updatedAt: new Date(),
-        }).where(and(
-          eq(emailOutbox.id, existing.id),
-          eq(emailOutbox.status, existing.status),
-        )).returning({ id: emailOutbox.id });
-        if (claimed.length === 0) {
-          return { id: existing.id, via: "outbox", state: "in_progress", status: "in_progress", providerMessageId: existing.providerMessageId };
-        }
-      }
-      outboxId = existing.id;
+  let outboxId: string | undefined;
+  let existing = await findExisting();
+  if (!existing) {
+    const [inserted] = await db.insert(emailOutbox).values({
+      ...snapshot, orgId: input.orgId, purpose, toEmail: to,
+      status: "sending", idempotencyKey: input.idempotencyKey ?? null, updatedAt: new Date(),
+    }).onConflictDoNothing().returning({ id: emailOutbox.id });
+    outboxId = inserted?.id;
+    if (!outboxId) existing = await findExisting();
+  }
+  if (existing) {
+    if (existing.toEmail !== to || existing.purpose !== purpose) throw new Error("Idempotency snapshot collision");
+    const receipt = { id: existing.id, via: "outbox" as const, providerMessageId: existing.providerMessageId };
+    if (existing.status === "manual_sent") {
+      throw new TransportSendError("definitely_rejected", "already_manually_sent");
     }
+    if (["sent", "delivered", "delivery_delayed", "bounced", "complained"].includes(existing.status)) {
+      return { ...receipt, state: "accepted", status: "skipped" };
+    }
+    if (existing.status === "unknown") return { ...receipt, state: "unknown", status: "skipped" };
+
+    const rowUnchanged = and(
+      eq(emailOutbox.id, existing.id), eq(emailOutbox.status, existing.status),
+      sql`date_trunc('milliseconds', ${emailOutbox.updatedAt}) = ${existing.updatedAt.toISOString()}::timestamptz`,
+    );
+    const inProgress = { ...receipt, state: "in_progress" as const, status: "in_progress" as const };
+    if (existing.status === "sending") {
+      if (Date.now() - existing.updatedAt.getTime() < 10 * 60_000) return inProgress;
+      const expired = await db.update(emailOutbox).set({
+        status: "unknown", error: "delivery_lease_expired", updatedAt: new Date(),
+      }).where(rowUnchanged).returning({ id: emailOutbox.id });
+      return expired.length ? { ...receipt, state: "unknown", status: "skipped" } : inProgress;
+    }
+    if (existing.status !== "queued" && existing.status !== "failed") {
+      throw new TransportSendError("definitely_rejected", "delivery_not_retryable");
+    }
+
+    const history = await db.select({
+      state: emailDeliveryAttempts.state, retryAt: emailDeliveryAttempts.retryAt, code: emailDeliveryAttempts.errorCode,
+    }).from(emailDeliveryAttempts).where(eq(emailDeliveryAttempts.outboxId, existing.id))
+      .orderBy(sql`${emailDeliveryAttempts.attemptNo} desc`);
+    if (history.some(({ state }) => state !== "definitely_rejected")) {
+      return { ...receipt, state: "unknown", status: "skipped" };
+    }
+    const latest = history[0];
+    if (latest?.retryAt && latest.retryAt.getTime() > Date.now()) {
+      throw new TransportSendError("definitely_rejected", "delivery_retry_deferred", latest.retryAt);
+    }
+    const changed = existing.contentHash !== contentHash;
+    if (changed && (!input.beforeDispatch || history.length === 0)) throw new Error("Idempotency snapshot collision");
+    if (latest && !latest.retryAt && !changed && !isLocallyBlockedDelivery(latest.code)) {
+      throw new TransportSendError("definitely_rejected", "delivery_not_retryable");
+    }
+    const claimed = await db.update(emailOutbox).set({
+      ...(changed ? snapshot : {}), status: "sending", error: null, updatedAt: new Date(),
+    }).where(rowUnchanged).returning({ id: emailOutbox.id });
+    if (claimed.length === 0) return inProgress;
+    outboxId = existing.id;
   }
   if (!outboxId) throw new Error("Outbox insert failed");
 
@@ -386,14 +277,6 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
     budgetReservation = budget.reservation;
   }
 
-  const mailboxConnectionId = identity.transportKind === "gmail_api"
-    || identity.transportKind === "graph"
-    || identity.transportKind === "smtp"
-    ? identity.transportConnectionId
-    : null;
-  const byoEspConnectionId = identity.transportKind === "byo_esp"
-    ? identity.transportConnectionId
-    : null;
   const attemptToken = randomUUID();
   const [attempt] = await db.insert(emailDeliveryAttempts).values({
     orgId: input.orgId,
@@ -418,6 +301,7 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
     to,
     subject: input.subject,
     html,
+    text: input.text,
     fromEmail: identity.fromEmail,
     fromName: identity.fromName,
     replyToEmail: identity.replyToEmail,
@@ -427,6 +311,7 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
     transportKind: identity.transportKind as TransportKind,
     transportConnectionId: identity.transportConnectionId,
     providerAccountId: identity.providerAccountId,
+    purpose,
     allowUnvalidated: input.allowUnvalidatedMailbox,
   };
 
@@ -435,8 +320,11 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
     result = await dispatchTransport({
       mail: immutableMail,
       identity,
-      idempotencyKey: input.idempotencyKey,
+      idempotencyKey: input.idempotencyKey
+        ? `oweline:${createHash("sha256").update(`${input.orgId}:${input.idempotencyKey}:${contentHash}`).digest("hex")}`
+        : undefined,
       managedEspApiKey: transportKey ?? process.env.RESEND_API_KEY,
+      beforeDispatch: input.beforeDispatch,
     });
   } catch (error) {
     const state = error instanceof TransportSendError ? error.state : "unknown";
@@ -462,6 +350,9 @@ async function sendEmailUnlocked(input: SendInput): Promise<SendResult> {
   }
 
   const providerMessageId = result.providerMessageId ?? null;
+  if (input.purpose === "customer") {
+    await recordReceivablesEvent({ event: "followup_sent", orgId: input.orgId, dedupeKey: outboxId });
+  }
   try {
     await db.update(emailDeliveryAttempts).set({
       state: "accepted",

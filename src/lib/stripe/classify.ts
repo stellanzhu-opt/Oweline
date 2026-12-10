@@ -8,22 +8,30 @@ const SOFT = new Set([
 ]);
 const EXPIRED = new Set(["expired_card", "bank_account_verification_failed"]);
 const HARD = new Set([
-  "card_lost", "stolen_card", "fraudulent", "do_not_try_again",
+  "lost_card", "card_lost", "stolen_card", "fraudulent", "do_not_try_again",
+  "highest_risk_level", "incorrect_number", "revocation_of_authorization",
+  "revocation_of_all_authorizations", "pickup_card", "transaction_not_allowed",
   // ACH debits: the bank account itself is gone — only a new payment method helps
   "account_closed", "account_frozen", "no_account", "invalid_account_number", "debit_not_authorized",
 ]);
 
-/**
- * Map a Stripe decline code to a dunning category.
- * Unknown / missing codes fall back to "soft" when a card was involved
- * (callers pass null for non-card invoice non-payment → invoice_unpaid).
- */
-export function classifyDecline(code: string | null | undefined): FailureCategory {
-  const c = (code ?? "").toLowerCase().trim();
-  if (!c) return "invoice_unpaid";
-  if (EXPIRED.has(c)) return "expired";
-  if (HARD.has(c)) return "hard";
-  if (SOFT.has(c)) return "soft";
-  return "soft";
+export function recognizedDeclineCategory(code: string | null): FailureCategory | "unknown" {
+  if (!code) return "unknown";
+  if (EXPIRED.has(code)) return "expired";
+  if (HARD.has(code)) return "hard";
+  if (SOFT.has(code)) return "soft";
+  return "unknown";
 }
 
+/**
+ * Map a Stripe decline code to a dunning category.
+ * Empty values denote ordinary unpaid invoices when the caller has no failure.
+ * Verified failures with missing reason are stored as unknown by their caller.
+ */
+export function classifyDecline(code: string | null | undefined): FailureCategory | "unknown" {
+  const c = (code ?? "").toLowerCase().trim();
+  if (!c) return "invoice_unpaid";
+  return recognizedDeclineCategory(c);
+}
+
+export const stripeDeclineCodes = { soft: [...SOFT], expired: [...EXPIRED], hard: [...HARD] } as const;

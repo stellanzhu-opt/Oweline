@@ -452,6 +452,7 @@ async function buildRawMime(input: {
   to: string;
   subject: string;
   html: string;
+  text?: string;
   replyTo: string;
 }): Promise<string> {
   const transporter = nodemailer.createTransport({
@@ -464,6 +465,7 @@ async function buildRawMime(input: {
     to: input.to,
     subject: input.subject,
     html: input.html,
+    text: input.text,
     replyTo: input.replyTo,
   });
   const rawMessage = info.message as Buffer | string | NodeJS.ReadableStream;
@@ -487,6 +489,7 @@ export async function sendGmailMessage(input: {
   to: string;
   subject: string;
   html: string;
+  text?: string;
   allowUnvalidated?: boolean;
 }): Promise<
   | { ok: true; providerMessageId: string }
@@ -520,6 +523,7 @@ export async function sendGmailMessage(input: {
     to: input.to,
     subject: input.subject,
     html: input.html,
+    text: input.text,
     replyTo: input.identity.replyToEmail,
   });
   try {

@@ -18,7 +18,7 @@ export const billingData: Record<Lang, DocGroup> = {
           { heading: "The four core areas", paragraphs: [
             "Outstanding total with aging buckets (0-30 / 31-60 / 61+ days) - how much is overdue.",
             "Failure counts by category - why invoices fail.",
-            "Attribution card - who resolved past recoveries, Stripe retries or your follow-ups.",
+            "Legacy payment grouping by Oweline follow-up observed within 14 days before payment.",
             "Pending approvals - how many items need a decision today.",
           ] },
           { heading: "When data updates", paragraphs: [
@@ -158,7 +158,7 @@ export const billingData: Record<Lang, DocGroup> = {
           { heading: "四个核心区域", paragraphs: [
             "待回款总额与账龄分布（0-30 / 31-60 / 61+ 天）——有多少钱在逾期。",
             "失败四分类计数——发票为什么失败。",
-            "归因卡片——过去的回款是谁带来的：Stripe 重试还是我们的跟进。",
+            "历史推断卡片按付款前 14 天内是否观察到 Oweline 跟进显示已付款记录。",
             "待审批数量——今天有多少件事等我决定。",
           ] },
           { heading: "数据何时更新", paragraphs: [

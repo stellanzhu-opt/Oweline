@@ -8,7 +8,7 @@ import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Badg
 import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Free receivables health check", description: "Check overdue amounts, aging buckets and Stripe's auto-recovery ratio without signup." };
+export const metadata = { title: "Free receivables health check", description: "Check overdue amounts, aging buckets and observed payment outcomes without signup." };
 
 const AUDIT_ERRORS = ["oauth_unavailable", "oauth_state", "oauth_failed", "rate_limited"] as const;
 
@@ -21,7 +21,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
 
   const steps = [
     { icon: ScanSearch, title: lang === "zh" ? "使用演示数据运行" : "Run on demo data", desc: lang === "zh" ? "无需 Stripe 密钥即可查看账龄与失败付款分布。" : "No Stripe key is needed to inspect aging and failed payments." },
-    { icon: ShieldCheck, title: lang === "zh" ? "查看真实分布" : "See aging + auto-retry ratio", desc: lang === "zh" ? "区分 Stripe 自动追回与团队跟进追回。" : "Separate Stripe's recovery from your team's follow-up." },
+    { icon: ShieldCheck, title: lang === "zh" ? "查看账龄与跟进历史" : "See aging and follow-up history", desc: lang === "zh" ? "查看付款前 14 天内是否观察到 Oweline 跟进。" : "See whether Oweline observed a follow-up in the 14 days before payment." },
     { icon: Share2, title: lang === "zh" ? "生成可分享报告" : "Get a shareable report", desc: lang === "zh" ? "随机 token 生成链接，便于内部讨论。" : "A random token creates a link for internal discussion." },
   ];
 
@@ -52,6 +52,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 {errKey && <p className="mb-4 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">{t(errKey)}</p>}
                 <div className="flex flex-wrap gap-3">
                   <Link href="/audit/report/demo"><Button size="xl">{t("audit.submit")}<ArrowRight /></Button></Link>
+                  <Link href="/audit/demo" className="self-center text-sm font-medium text-primary underline">
+                    {lang === "zh" ? "体验应收工作台演示" : "Explore the sample workbench"}
+                  </Link>
                   {mode === "live" && <a href="/api/audit/oauth/start"><Button type="button" size="xl" variant="outline">{t("audit.liveBtn")}</Button></a>}
                 </div>
                 {mode === "live" && <p className="mt-3 text-xs text-muted-foreground">{t("audit.liveNote")}</p>}

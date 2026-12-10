@@ -19,6 +19,42 @@ export interface NotifyResult {
   reason?: string;
 }
 
+/** Result certainty for the durable internal-alert queue. */
+export async function notifyInternalTarget(input: {
+  orgId: string; channel: string; target: string; title: string; body: string; idempotencyKey: string;
+}): Promise<"sent" | "cancelled" | "retry" | "failed" | "unknown"> {
+  if (!businessSendEnabled()) return "cancelled";
+  const { orgId, title, body, channel, target } = input;
+  if (channel === "email") {
+    try {
+      const result = await sendEmail({ orgId, to: target, subject: title,
+        html: `<p>${escapeHtml(body)}</p>`, countAgainstBudget: false, purpose: "system",
+        idempotencyKey: input.idempotencyKey });
+      if (result.reason === BUSINESS_SENDING_DISABLED) return "cancelled";
+      if (result.state === "accepted") return "sent";
+      return result.state === "definitely_rejected" ? "retry" : "unknown";
+    } catch {
+      return "unknown";
+    }
+  }
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (channel === "telegram" && !token) return "failed";
+  if (channel === "slack" && !isAllowedSlackWebhook(target)) return "failed";
+  if (channel !== "telegram" && channel !== "slack") return "failed";
+  try {
+    const response = await fetch(channel === "telegram" ? `https://api.telegram.org/bot${token}/sendMessage` : target, {
+      method: "POST", redirect: "error", headers: { "content-type": "application/json" },
+      body: JSON.stringify(channel === "telegram" ? { chat_id: target, text: `${title}\n${body}` } : { text: `${title}\n${body}` }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) return "sent";
+    if (response.status === 429) return "retry";
+    return response.status >= 500 ? "unknown" : "failed";
+  } catch {
+    return "unknown";
+  }
+}
+
 export async function notifyOrg(
   orgId: string,
   title: string,
@@ -71,6 +107,7 @@ export async function notifyOrg(
           subject: title,
           html: `<p>${escapeHtml(body)}</p>`,
           countAgainstBudget: false,
+          purpose: "system",
         });
         if (result.state !== "accepted") {
           throw new Error(`email result was ${result.state}`);

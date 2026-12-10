@@ -37,7 +37,7 @@ export const HOME_COPY = {
         { id: "cadence", title: "Cadences that fit the reason", description: "Timing, tone and recipients change with the failure category and aging — instead of one generic reminder sequence.", proof: "Per-category rules · Day 0 / 7 / 14 / 30" },
         { id: "approval", title: "Approval-first automation", description: "Every sensitive follow-up lands in a review queue. Approve, skip or hold it. Hand over control only when the data earns trust.", proof: "Human review · Batch approval · Gradual delegation" },
         { id: "channels", title: "One queue, every channel", description: "Customer emails and internal alerts stay visible in one place. Email, Telegram and Slack are available; WhatsApp remains on the roadmap.", proof: "Email · Telegram · Slack · Roadmap: WhatsApp" },
-        { id: "attribution", title: "Attribution you can defend", description: "See what Stripe's retry engine recovered versus what your team brought back, so every dollar of ROI has an explanation.", proof: "Stripe auto vs. our follow-up" },
+        { id: "attribution", title: "Payment and follow-up history", description: "See whether Oweline recorded a follow-up within the 14 days before a payment.", proof: "Historical follow-up window" },
         { id: "audit", title: "Audit-ready by default", description: "Export invoices, share a health-check report and show aging, recoveries and collection activity without rebuilding a spreadsheet.", proof: "Aging · CSV export · Shareable report" },
       ] as Feature[],
     },
@@ -59,7 +59,7 @@ export const HOME_COPY = {
       steps: [
         { title: "Connect Stripe, read-only", description: "Authorize Stripe Connect and import invoices, failures and customer context. We never touch your funds." },
         { title: "Classify and draft", description: "Oweline maps every decline code to a sensible action, then drafts the right follow-up for the situation." },
-        { title: "Approve and recover", description: "Your team reviews, approves and sends. Stripe retries and manual follow-ups stay separately attributed." },
+        { title: "Approve and follow up", description: "Your team reviews and approves reminders, then checks payment and follow-up history." },
       ],
     },
     security: {
@@ -80,7 +80,7 @@ export const HOME_COPY = {
         { title: "Read-only by design", description: "Invoice and payment visibility without money movement." },
         { title: "Tenant-scoped queries", description: "Every dashboard and action is scoped to the signed-in organization." },
         { title: "Human approval gate", description: "Sensitive follow-ups wait for review until you explicitly delegate them." },
-        { title: "Explainable attribution", description: "Stripe retries and your follow-ups are measured separately." },
+        { title: "Follow-up history", description: "Historical reporting shows whether a follow-up was recorded before payment." },
       ],
     },
     testimonials: {
@@ -89,7 +89,7 @@ export const HOME_COPY = {
       description: "These are product design criteria and common finance-team pain points, not customer testimonials.",
       items: [
         { title: "No blind sends", quote: "Every customer-facing reminder can be reviewed before it leaves the workspace." },
-        { title: "No hidden retry credit", quote: "Stripe auto-retries and team follow-ups are attributed separately." },
+        { title: "Explicit historical window", quote: "The report identifies payments with an observed follow-up in the previous 14 days." },
         { title: "No generic cadence", quote: "Timing and tone change with the failure category instead of using one reminder sequence." },
         { title: "No unexplained declines", quote: "Decline codes become plain-English actions before a message is written." },
         { title: "No cross-tenant exposure", quote: "Dashboard queries and actions are scoped to the signed-in organization." },
@@ -116,7 +116,7 @@ export const HOME_COPY = {
       items: [
         { q: "Will Oweline send emails without approval?", a: "No. Approval is required by default. You can later delegate auto-send for a specific failure category after reviewing its performance." },
         { q: "What Stripe permissions do you need?", a: "Read-only access to invoices, customers and payment failures through Stripe Connect. Oweline does not move funds or change invoices." },
-        { q: "Does it replace Stripe's retry logic?", a: "No. It works alongside Stripe. We show which payments Stripe recovered automatically and which required your team's follow-up." },
+        { q: "Does it replace Stripe's retry logic?", a: "It works alongside Stripe. The historical view shows whether an Oweline follow-up was observed before payment." },
         { q: "Which channels are supported?", a: "Email is the customer channel. Telegram and Slack provide internal alerts, with Slack available on Growth and above. WhatsApp remains on the roadmap." },
         { q: "Can I try it without a Stripe account?", a: "Yes. The public health check runs on a sample dataset without signup, and a demo workspace is available for exploring the full workflow." },
         { q: "How is multi-client data separated?", a: "Every query and action is scoped to the signed-in organization. A user cannot read or mutate another organization's invoices, rules or outbox." },
@@ -162,7 +162,7 @@ export const HOME_COPY = {
         { id: "cadence", title: "节奏适配失败原因", description: "触发时间、语气和收件人会随失败类别与账龄变化，而不是一套模板打天下。", proof: "分类规则 · Day 0 / 7 / 14 / 30" },
         { id: "approval", title: "审批优先的自动化", description: "所有敏感跟进先进入审批队列。批准、跳过或暂缓；只有数据建立信任后才逐步授权自动发送。", proof: "人工审核 · 批量批准 · 渐进授权" },
         { id: "channels", title: "一个队列，覆盖全部通道", description: "客户邮件与内部提醒都能统一查看。邮件、Telegram、Slack 已可用，WhatsApp 仍明确标注为路线图。", proof: "邮件 · Telegram · Slack · 路线图：WhatsApp" },
-        { id: "attribution", title: "可解释的归因", description: "清楚区分 Stripe 自动重试追回与本团队跟进追回，让每一美元 ROI 都有依据。", proof: "Stripe 自动 vs. 我方跟进" },
+        { id: "attribution", title: "付款与跟进历史", description: "查看付款前 14 天内是否有 Oweline 跟进记录。", proof: "历史跟进窗口" },
         { id: "audit", title: "默认可审计", description: "导出 CSV、分享健康检查报告，查看账龄、回款和催收活动，无需重新拼一套表格。", proof: "账龄 · CSV 导出 · 可分享报告" },
       ] as Feature[],
     },
@@ -180,7 +180,7 @@ export const HOME_COPY = {
       steps: [
         { title: "只读连接 Stripe", description: "通过 Stripe Connect 授权，导入发票、失败记录和客户上下文。我们绝不触碰你的资金。" },
         { title: "分类并起草", description: "将每个拒付码映射到合理动作，再根据具体情况生成合适的跟进内容。" },
-        { title: "审批并回款", description: "团队审核、批准并发送。Stripe 自动重试与人工跟进分别归因。" },
+        { title: "审批并跟进", description: "团队审核并批准提醒，再查看付款和跟进历史。" },
       ],
     },
     security: {
@@ -201,7 +201,7 @@ export const HOME_COPY = {
         { title: "只读设计", description: "只读取发票与付款数据，不移动任何资金。" },
         { title: "租户级查询", description: "每个后台页面与操作都限定在当前登录组织。" },
         { title: "人工审批闸门", description: "敏感跟进必须审核，只有明确授权后才自动发送。" },
-        { title: "可解释归因", description: "Stripe 自动重试与人工跟进分别度量。" },
+        { title: "跟进历史", description: "历史报表显示付款前是否记录到跟进。" },
       ],
     },
     testimonials: {
@@ -210,7 +210,7 @@ export const HOME_COPY = {
       description: "以下为产品设计标准与常见财务团队痛点，不是客户证言。",
       items: [
         { title: "不盲目发送", quote: "所有面向客户的催收消息在离开工作区之前都可以被审核。" },
-        { title: "不混淆挽回归因", quote: "Stripe 自动重试与团队跟进分别统计，避免夸大产品价值。" },
+        { title: "明确的历史窗口", quote: "报表标明哪些付款在此前 14 天内有跟进记录。" },
         { title: "不使用通用节奏", quote: "发送时间和语气随失败类别变化，而不是所有客户共用一套提醒。" },
         { title: "不猜测拒付原因", quote: "拒付代码先转换为可执行动作，再决定邮件文案。" },
         { title: "不跨租户暴露数据", quote: "所有看板查询和操作都限定在当前登录组织。" },
@@ -237,7 +237,7 @@ export const HOME_COPY = {
       items: [
         { q: "Oweline 会在未经审批时自动发邮件吗？", a: "不会。默认所有发送都需要审批。只有在特定失败类别的表现经过验证后，你才可以主动授权该类自动发送。" },
         { q: "需要哪些 Stripe 权限？", a: "通过 Stripe Connect 只读访问发票、客户和失败付款数据。Oweline 不移动资金，也不修改发票。" },
-        { q: "它会替代 Stripe 的重试逻辑吗？", a: "不会。它与 Stripe 协同工作，并明确展示哪些付款由 Stripe 自动追回，哪些来自团队跟进。" },
+        { q: "它会替代 Stripe 的重试逻辑吗？", a: "它与 Stripe 的重试流程协同工作。历史视图显示付款前是否观察到 Oweline 跟进。" },
         { q: "目前支持哪些通道？", a: "客户通道为邮件；内部提醒支持 Telegram 与 Slack，其中 Slack 面向 Growth 及以上套餐。WhatsApp 仍处于路线图阶段。" },
         { q: "没有 Stripe 账号可以体验吗？", a: "可以。公开健康检查无需注册即可基于示例数据运行，你也可以打开演示工作区体验完整流程。" },
         { q: "多客户数据如何隔离？", a: "每个查询和操作都限定在当前登录组织。用户无法读取或修改其他组织的发票、规则或发件箱。" },

@@ -11,3 +11,14 @@ export function aggregateDeliveryStatus(statuses: string[]): "sent" | "partially
   if (statuses.length > 0 && statuses.every((status) => status === "sent")) return "sent";
   return statuses.some((status) => status === "sent") ? "partially_sent" : "failed";
 }
+
+export function stripeCollectionHold(email: string, context: Record<string, unknown> | null) {
+  const recipient = email.trim();
+  if (context?.recipientMissing === true || recipient.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient)) {
+    return "customer_email_missing";
+  }
+  if (context?.paymentContextStatus === "permission_limited" || context?.disputeState === "unknown") {
+    return "stripe_context_unavailable";
+  }
+  return null;
+}

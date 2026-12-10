@@ -1,7 +1,7 @@
 import { getReadyDb, db } from "@/db";
 import { orgs, automationAuthorizations } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
-import { pauseSendingAction, resumeSendingAction, revokeAutomationAuthAction } from "@/app/actions";
+import { pauseSendingAction, resumeSendingAction, revokeAutomationAuthAction, saveDunningInstructionAction } from "@/app/actions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Button, Badge } from "@/components/ui";
 import { getLang, createT } from "@/i18n";
 import { getCurrentUser } from "@/lib/security/authz";
@@ -36,6 +36,26 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
         <div className="rounded-lg border border-warning/25 bg-warning/10 p-4 text-sm text-warning">
           {t(errorKey)}
         </div>
+      )}
+
+      {org && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{lang === "zh" ? "付款提醒说明" : "Payment reminder instructions"}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form action={saveDunningInstructionAction} className="flex flex-wrap items-center gap-3">
+              <label htmlFor="dunning-instruction">{lang === "zh" ? "附加说明" : "Include an instruction"}</label>
+              <select id="dunning-instruction" name="instruction" defaultValue={org.dunningInstruction ?? ""} className="rounded-md border border-input bg-background px-3 py-2 text-sm">
+                <option value="">{lang === "zh" ? "无附加说明" : "None"}</option>
+                <option value="contact_billing">{lang === "zh" ? "联系财务团队" : "Contact the billing team"}</option>
+                <option value="include_po">{lang === "zh" ? "回复时注明采购订单号" : "Include the purchase order number"}</option>
+                <option value="verify_invoice">{lang === "zh" ? "核对发票明细" : "Review the invoice details"}</option>
+              </select>
+              <Button type="submit" size="sm">{lang === "zh" ? "保存" : "Save"}</Button>
+            </form>
+          </CardContent>
+        </Card>
       )}
 
       <Card>

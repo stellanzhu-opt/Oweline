@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { buildDunningEmail, type Tone } from "@/lib/email/templates";
+import { buildDunningEmail, DUNNING_TEMPLATE_VERSION, type DunningAction, type DunningInstruction, type Tone } from "@/lib/email/templates";
 import type { ResolvedSenderIdentity } from "@/lib/email/sending-identity";
 
 /**
@@ -27,6 +27,9 @@ export interface AutoSendSnapshot {
     versionHash?: string;
   };
   templateHashes: Record<string, string>;
+  templateVersion?: number;
+  allowedActions?: DunningAction[];
+  instruction?: DunningInstruction | null;
 }
 
 export interface AutoSendRuleLike {
@@ -42,27 +45,36 @@ export interface AutoSendOrgLike {
   brandName: string;
   replyToEmail: string;
   resolvedSender?: ResolvedSenderIdentity;
+  dunningInstruction?: DunningInstruction | null;
+}
+
+function allowedActions(category: string): DunningAction[] {
+  if (category === "expired" || category === "hard") return ["update_payment_method", "authenticate"];
+  if (category === "invoice_unpaid") return ["pay_invoice"];
+  return [];
 }
 
 /** Deterministic hash of the canonical rendered template for a tone. */
-export function templateHashForTone(tone: Tone, brandName: string): string {
-  const sample = buildDunningEmail({
+export function templateHashForTone(tone: Tone, brandName: string, category = "invoice_unpaid", instruction: DunningInstruction | null = null): string {
+  const now = new Date("2026-01-02T00:00:00Z");
+  const samples = allowedActions(category).flatMap((action) => [null, "https://invoice.stripe.com/i/sample"].flatMap((hostedUrl) =>
+    [new Date("2026-01-01T00:00:00Z"), new Date("2026-01-03T00:00:00Z")].map((dueDate) => buildDunningEmail({
     brandName,
     customerName: "Sample Customer",
     invoiceRef: "INVOICE-SAMPLE",
     amountDueCents: 100_00,
-    dueDate: new Date(0),
-    hostedUrl: null,
+    dueDate,
+    hostedUrl,
     tone,
-    category: "invoice_unpaid",
+    category, action, instruction, now,
     unsubscribeUrl: "https://example.com/unsubscribe",
-  });
-  return createHash("sha256").update(JSON.stringify(sample)).digest("hex");
+  }))));
+  return createHash("sha256").update(JSON.stringify({ category, tone, instruction, samples })).digest("hex");
 }
 
-function hashForTone(tone: string, brandName: string): string {
+function hashForTone(tone: string, org: AutoSendOrgLike, category: string): string {
   const t = (["friendly", "firm", "final"] as const).includes(tone as Tone) ? (tone as Tone) : "friendly";
-  return templateHashForTone(t, brandName);
+  return templateHashForTone(t, org.brandName, category, org.dunningInstruction ?? null);
 }
 
 /** Build the immutable snapshot from the category's enabled rules at grant time. */
@@ -78,7 +90,7 @@ export function buildAutoSendSnapshot(
   const maxs = rules.map((r) => r.maxAmountCents).filter((v): v is number => v !== null);
   const templateHashes: Record<string, string> = {};
   for (const tone of [...new Set(rules.map((r) => r.tone))].sort()) {
-    templateHashes[tone] = hashForTone(tone, org.brandName);
+    templateHashes[tone] = hashForTone(tone, org, category);
   }
   return {
     category,
@@ -102,6 +114,9 @@ export function buildAutoSendSnapshot(
         : {}),
     },
     templateHashes,
+    templateVersion: DUNNING_TEMPLATE_VERSION,
+    allowedActions: allowedActions(category),
+    instruction: org.dunningInstruction ?? null,
   };
 }
 
@@ -118,8 +133,12 @@ export function snapshotCoversRule(
   snapshot: AutoSendSnapshot,
   rule: AutoSendRuleLike,
   org: AutoSendOrgLike,
+  action = allowedActions(rule.category)[0],
 ): boolean {
   if (snapshot.category !== rule.category) return false;
+  if (snapshot.templateVersion !== DUNNING_TEMPLATE_VERSION || !action
+    || !allowedActions(rule.category).includes(action) || !snapshot.allowedActions?.includes(action)
+    || snapshot.instruction !== (org.dunningInstruction ?? null)) return false;
   if (snapshot.sender.brandName !== org.brandName) return false;
   if (snapshot.sender.replyToEmail !== (org.resolvedSender?.replyToEmail ?? org.replyToEmail).toLowerCase()) return false;
   if (snapshot.sender.versionHash && org.resolvedSender?.versionHash !== snapshot.sender.versionHash) return false;
@@ -131,6 +150,6 @@ export function snapshotCoversRule(
   if (snapshot.amountBounds.min !== null && rule.minAmountCents === null) return false;
   if (snapshot.amountBounds.max !== null && rule.maxAmountCents !== null && rule.maxAmountCents > snapshot.amountBounds.max) return false;
   if (snapshot.amountBounds.max !== null && rule.maxAmountCents === null) return false;
-  if (snapshot.templateHashes[rule.tone] !== hashForTone(rule.tone, org.brandName)) return false;
+  if (snapshot.templateHashes[rule.tone] !== hashForTone(rule.tone, org, rule.category)) return false;
   return true;
 }

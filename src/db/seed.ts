@@ -349,6 +349,52 @@ async function runIncrementalMigrations(db: DB) {
     const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0021_billing_replay_integrity.sql"), "utf8");
     await (db.$client as { exec: (statement: string) => Promise<unknown> }).exec(migration);
   }
+  const stripeQueue = await db.execute(sql`select to_regclass('public.stripe_events_connection_idx') as t`);
+  if (!(stripeQueue.rows?.[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0022_stripe_merchant_event_projection.sql"), "utf8");
+    await (db.$client as { exec: (statement: string) => Promise<unknown> }).exec(migration);
+  }
+  const receivablesApproval = await db.execute(sql`select column_name from information_schema.columns
+    where table_schema = 'public' and table_name = 'email_provider_accounts' and column_name = 'receivables_approval'`);
+  if (!receivablesApproval.rows?.length) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0023_receivables_reminder_safety.sql"), "utf8");
+    await (db.$client as { exec: (statement: string) => Promise<unknown> }).exec(migration);
+  }
+  const workbench = await db.execute(sql`select to_regclass('public.receivables_product_events') as t`);
+  if (!(workbench.rows[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0024_receivables_workbench.sql"), "utf8");
+    await db.$client.exec(migration);
+  }
+  const cases = await db.execute(sql`select to_regclass('public.receivable_cases') as t`);
+  if (!(cases.rows[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0025_receivable_cases.sql"), "utf8");
+    await db.$client.exec(migration);
+  }
+  const externalPayments = await db.execute(sql`select to_regclass('public.external_payments') as t`);
+  if (!(externalPayments.rows[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0026_external_payments.sql"), "utf8");
+    await db.$client.exec(migration);
+  }
+  const paymentLedger = await db.execute(sql`select to_regclass('public.payment_facts') as t`);
+  if (!(paymentLedger.rows[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0027_payment_ledger.sql"), "utf8");
+    await db.$client.exec(migration);
+  }
+  const receivableAlerts = await db.execute(sql`select to_regclass('public.receivable_alerts') as t`);
+  if (!(receivableAlerts.rows[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0028_receivables_tasks_alerts.sql"), "utf8");
+    await db.$client.exec(migration);
+  }
+  const copilotDraftVersions = await db.execute(sql`select to_regclass('public.copilot_draft_versions') as t`);
+  if (!(copilotDraftVersions.rows[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0029_copilot_draft_versions.sql"), "utf8");
+    await db.$client.exec(migration);
+  }
+  const alertScan = await db.execute(sql`select to_regclass('public.receivable_alert_scan_state') as t`);
+  if (!(alertScan.rows[0] as { t: string | null } | undefined)?.t) {
+    const migration = fs.readFileSync(path.join(process.cwd(), "drizzle", "0030_receivable_alert_scan_state.sql"), "utf8");
+    await db.$client.exec(migration);
+  }
 }
 
 async function ensureSchema(db: DB) {
