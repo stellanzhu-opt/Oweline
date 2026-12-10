@@ -8,13 +8,13 @@ on:
         required: true
         default: "no"
         type: choice
-        options: [no, deploy]
+        options: ["no", "deploy"]
       sync_secrets:
         description: "Use only after the runtime-secret helper is installed by a prior deployment"
         required: true
         default: "no"
         type: choice
-        options: [no, secrets]
+        options: ["no", "secrets"]
 
 permissions:
   contents: read
