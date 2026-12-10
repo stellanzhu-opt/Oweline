@@ -37,7 +37,9 @@ rm -rf "${ARTIFACT_DIR}"
 
 pnpm install --frozen-lockfile
 pnpm exec tsc --noEmit
-pnpm test
+# Vitest otherwise starts one worker per CPU core. On large hosts this exhausts
+# PostgreSQL connections and makes several independent migration suites race.
+pnpm test --maxWorkers=2
 pnpm lint
 pnpm build
 
