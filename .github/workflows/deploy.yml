@@ -9,6 +9,12 @@ on:
         default: "no"
         type: choice
         options: [no, deploy]
+      sync_secrets:
+        description: "Use only after the runtime-secret helper is installed by a prior deployment"
+        required: true
+        default: "no"
+        type: choice
+        options: [no, secrets]
 
 permissions:
   contents: read
@@ -56,6 +62,52 @@ jobs:
         with:
           name: oweline-web-${{ github.sha }}
           path: dist
+      - name: Prepare runtime secret overlay
+        if: github.event.inputs.sync_secrets == 'secrets'
+        env:
+          AUTH_GOOGLE_ID: ${{ secrets.AUTH_GOOGLE_ID }}
+          AUTH_GOOGLE_SECRET: ${{ secrets.AUTH_GOOGLE_SECRET }}
+          CREEM_WEBHOOK_SECRET: ${{ secrets.CREEM_WEBHOOK_SECRET }}
+          RESEND_WEBHOOK_SECRET: ${{ secrets.RESEND_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          for name in AUTH_GOOGLE_ID AUTH_GOOGLE_SECRET CREEM_WEBHOOK_SECRET RESEND_WEBHOOK_SECRET; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "missing production runtime secret: ${name}" >&2
+              exit 1
+            fi
+          done
+
+          ARCHIVE="dist/oweline-web-${GITHUB_SHA}.tar.gz"
+          ARCHIVE_SHA="${ARCHIVE}.sha256"
+          STAGE="${RUNNER_TEMP}/oweline-artifact"
+          rm -rf "${STAGE}"
+          install -d -m 700 "${STAGE}"
+          tar -xzf "${ARCHIVE}" -C "${STAGE}"
+
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const keys = [
+            "AUTH_GOOGLE_ID",
+            "AUTH_GOOGLE_SECRET",
+            "CREEM_WEBHOOK_SECRET",
+            "RESEND_WEBHOOK_SECRET",
+          ];
+          const overlay = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+          fs.writeFileSync(
+            `${process.env.RUNNER_TEMP}/oweline-artifact/deploy/runtime-overlay.json`,
+            JSON.stringify(overlay),
+            { mode: 0o600 },
+          );
+          NODE
+
+          rm -f "${ARCHIVE}" "${ARCHIVE_SHA}"
+          tar -czf "${ARCHIVE}" -C "${STAGE}" .
+          (
+            cd dist
+            sha256sum "$(basename "${ARCHIVE}")" > "$(basename "${ARCHIVE_SHA}")"
+          )
       - name: Install SSH key
         env:
           ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
@@ -135,3 +187,26 @@ jobs:
           ssh "$ECS_USER@$ECS_HOST" \
             "sudo /opt/oweline/bin/deploy.sh '${SIGNED_URL}' '${GITHUB_SHA}' '${ARTIFACT_SHA256}'"
           rm -f "${RUNNER_TEMP}/signed-url.txt"
+      - name: Remove temporary OSS release objects
+        if: always()
+        env:
+          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          command -v ossutil >/dev/null 2>&1 || exit 0
+          OSS_CONFIG="${RUNNER_TEMP}/ossutil-cleanup-config"
+          umask 077
+          {
+            echo "[Credentials]"
+            echo "language=EN"
+            echo "endpoint=oss-us-east-1.aliyuncs.com"
+            echo "accessKeyID=${OSS_ACCESS_KEY_ID}"
+            echo "accessKeySecret=${OSS_ACCESS_KEY_SECRET}"
+          } > "${OSS_CONFIG}"
+          trap 'rm -f "${OSS_CONFIG}"' EXIT
+          ossutil -c "${OSS_CONFIG}" rm -f \
+            "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/oweline-web-${GITHUB_SHA}.tar.gz" \
+            "oss://${OSS_BUCKET}/oweline/releases/${GITHUB_SHA}/oweline-web-${GITHUB_SHA}.tar.gz.sha256" \
+            >/dev/null 2>&1 || true

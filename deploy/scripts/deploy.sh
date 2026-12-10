@@ -15,16 +15,22 @@ RELEASE_DIR="${RELEASES_DIR}/${SHA}"
 [[ "${SHA}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid release id" >&2; exit 1; }
 
 LOCAL_ARTIFACT="${ARTIFACT_REF}"
+DOWNLOADED_ARTIFACT=0
 if [[ "${ARTIFACT_REF}" == http://* || "${ARTIFACT_REF}" == https://* ]]; then
   LOCAL_ARTIFACT="/tmp/oweline-web-${SHA}.tar.gz"
+  DOWNLOADED_ARTIFACT=1
   curl -fL --retry 3 --connect-timeout 15 "${ARTIFACT_REF}" -o "${LOCAL_ARTIFACT}"
 elif [[ "${ARTIFACT_REF}" == oss://* ]]; then
   command -v ossutil >/dev/null 2>&1 || { echo "ossutil is required for oss:// artifact refs" >&2; exit 1; }
   LOCAL_ARTIFACT="/tmp/oweline-web-${SHA}.tar.gz"
+  DOWNLOADED_ARTIFACT=1
   ossutil cp "${ARTIFACT_REF}" "${LOCAL_ARTIFACT}" -f \
     -e "${OSS_INTERNAL_ENDPOINT:-https://oss-us-east-1-internal.aliyuncs.com}"
 else
   LOCAL_ARTIFACT="$(readlink -f "${ARTIFACT_REF}")"
+fi
+if [[ "${DOWNLOADED_ARTIFACT}" == 1 ]]; then
+  trap 'rm -f "${LOCAL_ARTIFACT}"' EXIT
 fi
 
 [[ -f "${LOCAL_ARTIFACT}" ]] || { echo "artifact not found: ${LOCAL_ARTIFACT}" >&2; exit 1; }
@@ -44,6 +50,13 @@ for required in server.js scripts/worker.mjs scripts/worker-health.mjs drizzle d
   [[ -e "${RELEASE_DIR}/${required}" ]] || { echo "artifact missing ${required}" >&2; exit 1; }
 done
 
+if [[ -f "${RELEASE_DIR}/deploy/runtime-overlay.json" ]]; then
+  command -v node >/dev/null 2>&1 || { echo "node is required for the runtime secret overlay" >&2; exit 1; }
+  node "${RELEASE_DIR}/deploy/scripts/merge-runtime-env.mjs" \
+    "${RELEASE_DIR}/deploy/runtime-overlay.json" "/etc/oweline/web.env"
+  rm -f "${RELEASE_DIR}/deploy/runtime-overlay.json"
+fi
+
 # The operational helpers in /opt/oweline/bin are root-executed by systemd and
 # by the CI forced command. They have to follow the release, otherwise a fix
 # to a backup or deploy script would only apply on the next server bootstrap.
@@ -56,6 +69,9 @@ for helper in migrate.sh deploy.sh rollback.sh smoke-test.sh check-instance.sh \
 done
 if [[ -f "${RELEASE_DIR}/deploy/scripts/backup-crypto.mjs" ]]; then
   install -m 0755 "${RELEASE_DIR}/deploy/scripts/backup-crypto.mjs" /opt/oweline/bin/backup-crypto.mjs
+fi
+if [[ -f "${RELEASE_DIR}/deploy/scripts/merge-runtime-env.mjs" ]]; then
+  install -m 0755 "${RELEASE_DIR}/deploy/scripts/merge-runtime-env.mjs" /opt/oweline/bin/merge-runtime-env.mjs
 fi
 
 chown -R root:root "${RELEASE_DIR}"
