@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
     rows.map((r) => [
       r.inv.stripeInvoiceId,
       r.cust.name ?? "",
-      r.cust.email,
+      r.inv.stripePaymentContext?.recipientMissing === true ? "" : r.cust.email,
       (r.inv.amountDue / 100).toFixed(2),
       r.inv.currency,
       r.inv.status,

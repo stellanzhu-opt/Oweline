@@ -338,7 +338,7 @@ function HeroRecoveryPreview({ lang, note }: { lang: "en" | "zh"; note: string }
           </div>
         </div>
       </div>
-      <div className="absolute -bottom-5 -left-4 hidden items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-[10px] font-semibold shadow-xl sm:flex"><span className="flex size-7 items-center justify-center rounded-lg bg-success/10 text-success"><CheckCircle2 className="size-3.5" /></span><span><span className="block">{lang === "zh" ? "归因已更新" : "Attribution updated"}</span><span className="block text-[8px] font-normal text-muted-foreground">Stripe auto · Your follow-up</span></span></div>
+      <div className="absolute -bottom-5 -left-4 hidden items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-[10px] font-semibold shadow-xl sm:flex"><span className="flex size-7 items-center justify-center rounded-lg bg-success/10 text-success"><CheckCircle2 className="size-3.5" /></span><span><span className="block">{lang === "zh" ? "归因已更新" : "Attribution updated"}</span><span className="block text-[8px] font-normal text-muted-foreground">{lang === "zh" ? "示例回款 · 跟进记录" : "Sample payments · Follow-up records"}</span></span></div>
       <div className="absolute -right-3 top-20 hidden items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-[10px] font-semibold shadow-xl md:flex"><span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><Mail className="size-3.5" /></span><span>{lang === "zh" ? "已生成草稿" : "Draft ready"}<span className="block text-[8px] font-normal text-muted-foreground">finance@acme.example</span></span></div>
     </div>
   );

@@ -17,11 +17,11 @@ export const RETENTION_DAYS = {
   webhookDeliveries: 90,
   /** Security events. */
   securityEvents: 365,
-  /** Outbound mail queue rows. */
+  /** Finished outbound mail queue rows. */
   emailOutbox: 90,
   /** System mail log. */
   systemMailLog: 90,
-  /** Per-recipient delivery rows. */
+  /** Per-recipient delivery rows after the collection cycle ends. */
   emailDeliveries: 90,
   /** Individual delivery attempts. */
   emailDeliveryAttempts: 90,
@@ -66,8 +66,13 @@ export async function purgeExpiredRecords(): Promise<RetentionPurgeResult> {
     ],
     [
       "emailOutbox",
-      `delete from email_outbox
-         where created_at < now() - interval '${RETENTION_DAYS.emailOutbox} days'`,
+      `delete from email_outbox o
+         where o.updated_at < now() - interval '${RETENTION_DAYS.emailOutbox} days'
+           and o.status not in ('queued', 'sending', 'unknown')
+           and not exists (select 1 from email_deliveries d
+             join dunning_events e on e.id = d.event_id
+             where d.outbox_id = o.id
+               and (e.status not in ('sent', 'manual_sent', 'skipped', 'cancelled') or d.status = 'unknown'))`,
     ],
     [
       "systemMailLog",
@@ -76,13 +81,21 @@ export async function purgeExpiredRecords(): Promise<RetentionPurgeResult> {
     ],
     [
       "emailDeliveries",
-      `delete from email_deliveries
-         where created_at < now() - interval '${RETENTION_DAYS.emailDeliveries} days'`,
+      `delete from email_deliveries d
+         where d.updated_at < now() - interval '${RETENTION_DAYS.emailDeliveries} days'
+           and d.status not in ('queued', 'sending', 'unknown')
+           and exists (select 1 from dunning_events e where e.id = d.event_id
+             and e.status in ('sent', 'manual_sent', 'skipped', 'cancelled'))`,
     ],
     [
       "emailDeliveryAttempts",
-      `delete from email_delivery_attempts
-         where created_at < now() - interval '${RETENTION_DAYS.emailDeliveryAttempts} days'`,
+      `delete from email_delivery_attempts a
+         where a.completed_at < now() - interval '${RETENTION_DAYS.emailDeliveryAttempts} days'
+           and a.state not in ('pending', 'unknown')
+           and not exists (select 1 from email_deliveries d
+             join dunning_events e on e.id = d.event_id
+             where d.outbox_id = a.outbox_id
+               and e.status not in ('sent', 'manual_sent', 'skipped', 'cancelled'))`,
     ],
     [
       "authChallenges",
@@ -97,14 +110,15 @@ export async function purgeExpiredRecords(): Promise<RetentionPurgeResult> {
     [
       "rateLimitBuckets",
       `delete from rate_limit_buckets
-         where created_at < now() - interval '${RETENTION_DAYS.rateLimitBuckets} days'`,
+         where reset_at < now() - interval '${RETENTION_DAYS.rateLimitBuckets} days'`,
     ],
   ];
 
   for (const [name, statement] of statements) {
     try {
       const result = await db.execute(sql.raw(statement));
-      const count = Array.isArray(result) ? Number(result[0]?.count ?? 0) : Number((result as { count?: number })?.count ?? 0);
+      const metadata = result as { count?: number; affectedRows?: number };
+      const count = Number(metadata.count ?? metadata.affectedRows ?? 0);
       deleted[name] = Number.isFinite(count) ? count : 0;
     } catch (error) {
       failed[name] = error instanceof Error ? error.message : String(error);

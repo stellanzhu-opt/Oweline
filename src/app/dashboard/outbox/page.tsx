@@ -10,10 +10,11 @@ import { sanitizeEmailPreview } from "@/lib/email/sanitize";
 
 export const dynamic = "force-dynamic";
 
-const OUTBOX_STATUSES = ["sent", "sending", "queued", "delivered", "delivery_delayed", "bounced", "complained", "unknown", "failed"] as const;
+const OUTBOX_STATUSES = ["sent", "manual_sent", "sending", "queued", "delivered", "delivery_delayed", "bounced", "complained", "unknown", "failed"] as const;
 
 const OUTBOX_VARIANT: Record<string, "success" | "warning" | "danger" | "muted" | "info"> = {
   sent: "info",
+  manual_sent: "info",
   sending: "warning",
   queued: "info",
   delivered: "success",

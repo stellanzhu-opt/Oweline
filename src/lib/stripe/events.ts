@@ -1,4 +1,4 @@
-import { and, eq, desc, sql, inArray } from "drizzle-orm";
+import { and, eq, desc, sql, inArray, isNull, lte } from "drizzle-orm";
 import { db } from "@/db";
 import {
   invoices, paymentFailures, dunningEvents, dunningRules, stripeEvents, plansBilling, stripeConnections, checkoutSessions,
@@ -73,22 +73,24 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
         id: stripeEvents.id,
         processedAt: stripeEvents.processedAt,
         receivedAt: stripeEvents.receivedAt,
+        connectionId: stripeEvents.connectionId,
       })
       .from(stripeEvents)
       .where(eq(stripeEvents.eventId, event.id))
       .limit(1);
-    if (existing?.processedAt) return { ok: true, duplicate: true, handled: "duplicate" };
+    if (existing?.processedAt || existing?.connectionId) return { ok: true, duplicate: true, handled: "duplicate" };
     if (!existing) return { ok: false, handled: "ledger_race" };
     // A pre-processing crash leaves processed_at NULL. Let Stripe retry after a
     // short lease instead of permanently acknowledging an unfinished event.
-    if (existing.receivedAt.getTime() > Date.now() - 5 * 60_000) {
-      return { ok: false, handled: "processing" };
-    }
-    await db.update(stripeEvents).set({
+    const [claimed] = await db.update(stripeEvents).set({
       receivedAt: new Date(),
       attempts: sql`${stripeEvents.attempts} + 1`,
-    }).where(eq(stripeEvents.id, existing.id));
+    }).where(and(eq(stripeEvents.id, existing.id), isNull(stripeEvents.connectionId),
+      isNull(stripeEvents.processedAt), lte(stripeEvents.receivedAt, new Date(Date.now() - 5 * 60_000))))
+      .returning({ id: stripeEvents.id });
+    if (!claimed) return { ok: false, handled: "processing" };
   }
+  const stillLegacy = and(eq(stripeEvents.eventId, event.id), isNull(stripeEvents.connectionId));
 
   try {
     const result = await processStripeEvent(event);
@@ -96,18 +98,18 @@ export async function handleStripeEvent(event: StripeEventInput): Promise<EventR
       await db.update(stripeEvents).set({
         processedAt: new Date(),
         attempts: sql`${stripeEvents.attempts} + 1`,
-      }).where(eq(stripeEvents.eventId, event.id));
+      }).where(stillLegacy);
     }
     // Unknown invoices can be an ordering issue (webhook arrives before a
     // reconcile insert). Release the ledger marker so Stripe's retry can heal.
     if (!result.ok) {
-      await db.delete(stripeEvents).where(eq(stripeEvents.eventId, event.id));
+      await db.delete(stripeEvents).where(stillLegacy);
     }
     return result;
   } catch (error) {
     // The marker is only a completed-event ledger. If business processing
     // fails, remove it so a Stripe retry can recover instead of being skipped.
-    await db.delete(stripeEvents).where(eq(stripeEvents.eventId, event.id));
+    await db.delete(stripeEvents).where(stillLegacy);
     throw error;
   }
 }
@@ -245,15 +247,15 @@ async function processStripeEvent(event: StripeEventInput): Promise<EventResult>
           amountRemaining: 0,
         })
         .where(eq(invoices.id, inv.id));
-      // Attribute recovery: our_flow only if a dunning email was sent within the
-      // attribution window before payment; otherwise stripe_auto. Prevents claiming
-      // invoices the customer would have paid anyway.
+      // Legacy classification: our_flow if a dunning email was sent within the
+      // observation window before payment; otherwise stripe_auto.
+
       const resolution = await settleTerminalInvoice(inv.id, "paid", paidAt);
       // Path B: recovery win notification to the paying user
       {
         const [conn] = await db.select({ orgId: stripeConnections.orgId }).from(stripeConnections).where(eq(stripeConnections.id, inv.connectionId)).limit(1);
         if (conn) {
-          await notifyOrg(conn.orgId, "Oweline: invoice paid", `Invoice ${inv.stripeInvoiceId} was paid (${resolution === "our_flow" ? "after your follow-up" : "Stripe auto-retry"}).`);
+          await notifyOrg(conn.orgId, "Oweline: invoice paid", `Invoice ${inv.stripeInvoiceId} was paid.`);
           await enqueueWebhookEvent(conn.orgId, "invoice.paid", {
             invoiceId: inv.stripeInvoiceId,
             amountPaid: typeof obj.amount_paid === "number" ? obj.amount_paid : inv.amountDue,
@@ -282,7 +284,8 @@ async function processStripeEvent(event: StripeEventInput): Promise<EventResult>
         const { connectionClient } = await import("./live");
         const { invoicePaymentContext } = await import("./payment-context");
         const { stripe, requestOptions } = connectionClient(conn);
-        declineCode = (await invoicePaymentContext(stripe, inv.stripeInvoiceId, requestOptions)).declineCode;
+        const context = await invoicePaymentContext(stripe, inv.stripeInvoiceId, requestOptions);
+        declineCode = context.declineCode ?? context.failureCode;
       }
       await db.update(invoices).set({
         amountDue: typeof obj.amount_due === "number" ? obj.amount_due : inv.amountDue,

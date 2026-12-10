@@ -21,8 +21,22 @@ export interface HistoricalInvoice {
 
 export interface StripeProvider {
   mode: StripeMode;
-  reconcile(connectionId: string): Promise<{ synced: number }>;
-  getInvoiceStatus(connectionId: string, invoiceId: string): Promise<{ status: string; disputeOpen: boolean } | null>;
+  reconcile(connectionId: string): Promise<{
+    synced: number;
+    syncStatus?: "complete" | "partial" | "permission_limited";
+    syncDetails?: { missingRecipients: number; incompleteInvoices: number };
+  }>;
+  getInvoiceStatus(connectionId: string, invoiceId: string): Promise<{
+    status: string; disputeOpen: boolean;
+    current?: {
+      amountRemaining: number;
+      amountPaid?: number;
+      paidAt?: Date | null;
+      currency: string;
+      hostedUrl: string | null;
+      stripePaymentContext: Record<string, unknown>;
+    };
+  } | null>;
   /** Last `sinceDays` days of invoice history (invoices list has no 30-day event limit). */
   fetchHistoricalInvoices(connectionId: string, sinceDays?: number): Promise<HistoricalInvoice[]>;
 }

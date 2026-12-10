@@ -309,7 +309,7 @@ export function DemoWindow({
                         </div>
                         <div className="mt-5 rounded-lg bg-success/10 p-2.5 text-[9px] text-success">
                           <CircleDollarSign className="mb-1 size-3.5" />
-                          Attribution updates when the invoice is paid, not when an email is sent.
+                          {lang === "zh" ? "示例按付款前 14 天内是否观察到 Oweline 跟进分组。" : "Sample payments are grouped by Oweline follow-up observed in the preceding 14 days."}
                         </div>
                       </div>
                     </div>

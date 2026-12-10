@@ -260,6 +260,7 @@ export async function sendSmtpMessage(input: {
   to: string;
   subject: string;
   html: string;
+  text?: string;
   allowUnvalidated?: boolean;
 }) {
   if (process.env.SMTP_SEND_ENABLED !== "true") {
@@ -324,6 +325,7 @@ export async function sendSmtpMessage(input: {
       replyTo: input.identity.replyToEmail,
       subject: input.subject,
       html: input.html,
+      text: input.text,
     });
     if (info.rejected?.length) {
       return { ok: false as const, state: "definitely_rejected" as const, code: "smtp_recipient_rejected" };

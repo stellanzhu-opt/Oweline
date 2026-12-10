@@ -1,6 +1,57 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { emailProviderAccounts } from "@/db/schema";
+import { z } from "zod";
+import { liveModeForTransport, TransportSendError, type MailPurpose, type TransportKind } from "./transport";
+
+export const RECEIVABLES_POLICY_BLOCKED = "receivables_policy_blocked";
+
+const receivablesApproval = z.object({
+  provider: z.string().min(1),
+  purpose: z.literal("commercial_receivables"),
+  reference: z.string().trim().min(1),
+  reviewedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+  revokedAt: z.iso.datetime().nullable().optional(),
+});
+
+export function receivablesPurposeApproved(evidence: unknown, provider: string, now = new Date()): boolean {
+  const parsed = receivablesApproval.safeParse(evidence);
+  if (!parsed.success || parsed.data.provider !== provider || parsed.data.revokedAt) return false;
+  const reviewed = new Date(parsed.data.reviewedAt).getTime();
+  return reviewed <= now.getTime() && now.getTime() - reviewed <= 90 * 86_400_000
+    && new Date(parsed.data.expiresAt).getTime() > now.getTime();
+}
+
+const RECEIVABLES_ROLE: Record<TransportKind, string> = {
+  managed_esp: "merchant", gmail_api: "mailbox", graph: "mailbox", smtp: "mailbox", byo_esp: "byo_esp",
+};
+
+export function accountAllowsReceivables(
+  account: Pick<typeof emailProviderAccounts.$inferSelect, "provider" | "role" | "enabled" | "policyStatus" | "reviewedAt" | "receivablesApproval">,
+  provider: string,
+  transport: TransportKind,
+  now = new Date(),
+): boolean {
+  return account.provider === provider && account.role === RECEIVABLES_ROLE[transport] && policyReviewFresh(account, now)
+    && receivablesPurposeApproved(account.receivablesApproval, provider, now);
+}
+
+export async function providerAllowsReceivables(accountId: string, provider: string, transport: TransportKind): Promise<boolean> {
+  const [account] = await db.select().from(emailProviderAccounts).where(eq(emailProviderAccounts.id, accountId)).limit(1);
+  return Boolean(account && accountAllowsReceivables(account, provider, transport));
+}
+
+export async function assertTransportPurpose(
+  purpose: MailPurpose | undefined,
+  identity: { providerAccountId: string; provider: string; transportKind: TransportKind },
+): Promise<void> {
+  if (purpose === "test" || purpose === "system") return;
+  if (process.env.NODE_ENV !== "production" && !liveModeForTransport(identity.transportKind)) return;
+  if (!await providerAllowsReceivables(identity.providerAccountId, identity.provider, identity.transportKind)) {
+    throw new TransportSendError("definitely_rejected", RECEIVABLES_POLICY_BLOCKED);
+  }
+}
 
 export type ProviderPolicyStatus =
   | "policy_pending"
@@ -14,7 +65,8 @@ export function policyReviewFresh(
   now = new Date(),
 ): boolean {
   if (!account.enabled || account.policyStatus !== "approved" || !account.reviewedAt) return false;
-  return now.getTime() - account.reviewedAt.getTime() <= 90 * 86_400_000;
+  const age = now.getTime() - account.reviewedAt.getTime();
+  return age >= 0 && age <= 90 * 86_400_000;
 }
 
 export function merchantPolicyEnforced(env: NodeJS.ProcessEnv = process.env): boolean {

@@ -25,8 +25,9 @@ describe("classifyDecline", () => {
     expect(classifyDecline("")).toBe("invoice_unpaid");
   });
 
-  it("treats unknown codes as soft (retry first)", () => {
-    expect(classifyDecline("some_future_code")).toBe("soft");
+  it("keeps unknown codes distinct from retryable failures", () => {
+    expect(classifyDecline("some_future_code")).toBe("unknown");
+    expect(classifyDecline("lost_card")).toBe("hard");
   });
 
   it("is case-insensitive", () => {

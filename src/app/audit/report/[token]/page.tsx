@@ -2,13 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { getReadyDb } from "@/db";
-import { formatUsd } from "@/lib/utils";
+import { formatMoney, formatUsd } from "@/lib/utils";
 import { DEMO_HEALTH_SUMMARY, getAuditReport } from "@/lib/audit";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Card, CardContent, CardHeader, CardTitle, StatCard, Button, Badge } from "@/components/ui";
 import { getLang, createT } from "@/i18n";
+import { RecoverySummaryPanel } from "@/components/recovery-summary";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -42,15 +43,16 @@ export default async function AuditReportPage({ params }: { params: Promise<{ to
           <p className="mt-3 text-xs text-muted-foreground">
             {report.expiresAt ? t("report.expires", { date: report.expiresAt.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") }) : lang === "zh" ? "演示报告 · 示例数据" : "Demo report · sample data"}
           </p>
+          {s.paymentEvidence && <div className="mt-6"><RecoverySummaryPanel summary={s.paymentEvidence} zh={lang === "zh"} /></div>}
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard label={t("report.overdue")} value={formatUsd(s.overdueTotalCents)} tone="text-destructive" />
-            <StatCard label={t("report.outstanding")} value={formatUsd(s.outstandingTotalCents)} />
+            <StatCard label={t("report.overdue")} value={s.balanceByCurrency?.map((row) => formatMoney(row.overdue, row.currency)).join(" / ") || formatUsd(s.overdueTotalCents)} tone="text-destructive" />
+            <StatCard label={t("report.outstanding")} value={s.balanceByCurrency?.map((row) => formatMoney(row.outstanding, row.currency)).join(" / ") || formatUsd(s.outstandingTotalCents)} />
             <StatCard label={t("report.scanned")} value={String(s.invoiceCount)} />
-            <StatCard label={lang === "zh" ? "Stripe 自动挽回占比" : "Stripe auto-recovery share"} value={`${Math.round(s.stripeAutoRatio * 100)}%`} sub={lang === "zh" ? "已解决失败记录" : "of resolved failures"} />
+            {s.paymentEvidence?.basis !== "ledger" && <StatCard label={lang === "zh" ? "未观察到跟进的占比（历史推断）" : "No follow-up observed (Legacy)"} value={`${Math.round(s.stripeAutoRatio * 100)}%`} sub={lang === "zh" ? "已解决失败记录" : "of resolved failures"} />}
           </div>
           <div className="mt-4 grid gap-4 lg:grid-cols-[1.2fr_.8fr]">
             <Card>
-              <CardHeader><CardTitle>{t("report.agingTitle")}</CardTitle></CardHeader>
+              <CardHeader><CardTitle>{t("report.agingTitle")}{s.balanceByCurrency ? " · USD" : ""}</CardTitle></CardHeader>
               <CardContent>
                 <table className="w-full text-sm">
                   <thead><tr className="text-left text-xs uppercase tracking-wide text-muted-foreground"><th className="py-2">{t("report.bucket")}</th><th className="py-2">{t("report.invoices")}</th><th className="py-2 text-right">{t("report.amount")}</th></tr></thead>

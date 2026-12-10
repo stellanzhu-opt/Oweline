@@ -1,3 +1,5 @@
+import { getRecoveryLink } from "@/lib/stripe/recovery-links";
+import { isMockStripeMode } from "@/lib/stripe/mode";
 import { and, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { db } from "@/db";
@@ -8,25 +10,28 @@ import {
 import { daysBetween } from "@/lib/utils";
 import { ruleMatchesInvoice, type RuleConditions } from "@/lib/dunning/segments";
 import { enqueueWebhookEvent } from "@/lib/webhooks/dispatch";
-import { signToken } from "@/lib/crypto";
-import { buildDunningEmail } from "@/lib/email/templates";
+import { DUNNING_TEMPLATE_VERSION, usableStripeHostedUrl } from "@/lib/email/templates";
+import { diagnoseStripeInvoice } from "@/lib/stripe/diagnosis";
 import {
   SenderIdentityChangedError,
   SendingBudgetBlockedError,
   TransportSendError,
+  RECEIVABLES_POLICY_BLOCKED,
   sendEmail,
 } from "@/lib/email/send";
 import { notifyOrg } from "@/lib/notify/dispatch";
 import { getOrgTier } from "@/lib/plans/plan";
 import { plansBilling } from "@/db/schema";
 import { checkOrgAccess } from "@/lib/plans/entitlements";
-import { getAppUrl } from "@/lib/app-url";
 import { canDelegateCategory } from "@/lib/plans/delegation";
 import { snapshotCoversRule, type AutoSendSnapshot } from "@/lib/dunning/automation-auth";
 import { getProviderForConnection } from "@/lib/stripe/provider";
 import { emailDeliveries } from "@/db/schema";
 import { resolveSenderIdentity } from "@/lib/email/sending-identity";
 import { BUSINESS_SENDING_DISABLED, businessSendEnabled } from "@/lib/ops-switches";
+import { stripeCollectionHold } from "./business-safety";
+import { CASE_COLLECTION_HOLD, hasLocalCollectionHold } from "./case-hold";
+import { actionForDiagnosis, recipientCandidates, reminderApprovalHash, renderReminderForRecipient } from "./reminder-approval";
 
 const DAY = 86_400_000;
 const MAX_SENDS_PER_24H = 5;
@@ -127,7 +132,7 @@ async function pauseVerdictFor(
     .from(dunningEvents)
     .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
     .where(and(
-      inArray(dunningEvents.status, ["sent", "partially_sent"]),
+      inArray(dunningEvents.status, ["sent", "partially_sent", "manual_sent"]),
       gte(dunningEvents.sentAt, cutoff),
       eq(invoices.customerId, invoice.customerId),
     ));
@@ -170,50 +175,93 @@ async function hasDelegationEvidence(orgId: string, category: string): Promise<b
   return canDelegateCategory(sent, recovered);
 }
 
-function approvalHashFor(input: {
-  ruleId: string;
-  ruleVersion: number;
-  category: string;
-  tone: string;
-  recipients: string[];
-  requireApproval: boolean;
-  invoiceId: string;
-  amountDueCents: number;
-  dueDate: string;
-  customerEmail: string;
-  orgBrandName: string;
-  orgReplyToEmail: string;
-  senderVersionHash: string;
-}) {
-  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+type ReminderRow = {
+  rule: typeof dunningRules.$inferSelect;
+  invoice: typeof invoices.$inferSelect;
+  customer: typeof customers.$inferSelect;
+  org: typeof orgs.$inferSelect;
+};
+
+async function latestOpenFailure(invoiceId: string) {
+  const [failure] = await db.select().from(paymentFailures)
+    .where(and(eq(paymentFailures.invoiceId, invoiceId), isNull(paymentFailures.resolvedAt)))
+    .orderBy(sql`${paymentFailures.occurredAt} desc`).limit(1);
+  return failure ?? null;
+}
+
+async function reminderFacts(row: ReminderRow & { event: typeof dunningEvents.$inferSelect }, senderVersionHash: string) {
+  const diagnosis = diagnoseStripeInvoice({ ...row.invoice, legacyFailure: await latestOpenFailure(row.invoice.id) });
+  const action = actionForDiagnosis(diagnosis.kind);
+  const approvedRecipients = recipientCandidates(row.customer.email, row.customer.billingContacts ?? [], row.rule.recipients ?? []);
+  const { tier } = await getOrgTier(row.org.id);
+  const suppressed = approvedRecipients.length ? await db.select({ email: suppressionList.email }).from(suppressionList)
+    .where(and(eq(suppressionList.orgId, row.org.id), inArray(suppressionList.email, approvedRecipients))) : [];
+  const blocked = new Set(suppressed.map(({ email }) => email));
+  const recipients = approvedRecipients.filter((email) => !blocked.has(email)).slice(0, Math.max(0, tier.maxRecipientsPerEmail));
+  const hostedUrl = isMockStripeMode() ? usableStripeHostedUrl(row.invoice) : null;
+  const resolved = isMockStripeMode() || diagnosis.kind === "skip" || diagnosis.kind === "hold"
+    ? null : await getRecoveryLink(row.org.id, row.invoice.id);
+  const recoveryLink = resolved && resolved.kind !== "billing_contact" ? resolved : null;
+  const hash = reminderApprovalHash({
+    templateVersion: DUNNING_TEMPLATE_VERSION, action, hostedUrl, recoveryLink, recipients, senderVersionHash,
+    ruleId: row.rule.id, ruleVersion: row.rule.version, category: row.rule.category, tone: row.rule.tone,
+    invoiceId: row.invoice.id, balance: row.invoice.amountRemaining, currency: row.invoice.currency,
+    dueDate: row.invoice.dueDate.toISOString(), isPastDue: row.invoice.dueDate.toISOString().slice(0, 10) < new Date().toISOString().slice(0, 10),
+    customer: row.customer.name, brand: row.org.brandName, replyTo: row.org.replyToEmail,
+    instruction: row.org.dunningInstruction, caseReviewVersion: row.event.caseReviewVersion || undefined,
+  });
+  return { diagnosis, action, hostedUrl, recoveryLink, recipients, hash };
+}
+
+async function reminderRow(eventId: string) {
+  const [row] = await db.select({ event: dunningEvents, rule: dunningRules, invoice: invoices, customer: customers, org: orgs })
+    .from(dunningEvents)
+    .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
+    .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
+    .innerJoin(stripeConnections, and(eq(stripeConnections.id, invoices.connectionId), eq(stripeConnections.orgId, dunningRules.orgId)))
+    .innerJoin(customers, eq(customers.id, invoices.customerId))
+    .innerJoin(orgs, eq(orgs.id, dunningRules.orgId))
+    .where(eq(dunningEvents.id, eventId)).limit(1);
+  return row;
+}
+
+export async function prepareReminderApproval(row: ReminderRow & { event: typeof dunningEvents.$inferSelect }) {
+  if (row.event.status !== "awaiting_approval" || !row.rule.enabled || !canChaseInvoice(row.invoice.backfillStatus)
+    || stripeCollectionHold(row.customer.email, row.invoice.stripePaymentContext)
+    || await hasLocalCollectionHold(row.invoice)) return null;
+  const sender = await resolveSenderIdentity(row.org.id, row.invoice.connectionId);
+  if (!sender.ok) return null;
+  const facts = await reminderFacts(row, sender.identity.versionHash);
+  if (facts.diagnosis.kind === "skip" || facts.diagnosis.kind === "hold" || !facts.recipients.length) return null;
+  return { hash: facts.hash, recipients: facts.recipients, from: sender.identity.fromEmail,
+    draft: renderReminderForRecipient(row, facts.action, facts.recipients[0], facts.hostedUrl, false, facts.recoveryLink) };
 }
 
 async function sendEvent(
   eventId: string,
   expectedStatus: SendableStatus = "pending",
 ): Promise<SendOutcome> {
-  const [row] = await db
-    .select({
-      event: dunningEvents,
-      rule: dunningRules,
-      invoice: invoices,
-      customer: customers,
-      org: orgs,
-    })
-    .from(dunningEvents)
-    .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
-    .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
-    .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .innerJoin(orgs, eq(orgs.id, dunningRules.orgId))
-    .where(eq(dunningEvents.id, eventId))
-    .limit(1);
-  if (!row) return "paused";
+  const row = await reminderRow(eventId);
+  if (!row || row.event.status !== expectedStatus) return "paused";
+  const expectedEvent = and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, expectedStatus),
+    eq(dunningEvents.caseReviewVersion, row.event.caseReviewVersion));
+  if (await hasLocalCollectionHold(row.invoice)) {
+    await db.update(dunningEvents).set({ status: "paused", cancelReason: CASE_COLLECTION_HOLD,
+      caseReviewRequired: true, lockedUntil: null }).where(expectedEvent);
+    return "paused";
+  }
+  const stripeHold = stripeCollectionHold(row.customer.email, row.invoice.stripePaymentContext);
+  if (stripeHold) {
+    await db.update(dunningEvents).set({ status: "paused", cancelReason: stripeHold, lockedUntil: null })
+      .where(and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, expectedStatus)));
+    return "paused";
+  }
   if (!canChaseInvoice(row.invoice.backfillStatus)) {
-    await db.update(dunningEvents).set({ status: "paused", cancelReason: "backfill_confirmation_required", lockedUntil: null }).where(eq(dunningEvents.id, eventId));
+    await db.update(dunningEvents).set({ status: "paused", cancelReason: "backfill_confirmation_required", lockedUntil: null }).where(expectedEvent);
     return "paused";
   }
   if (!row.rule.enabled) {
-    await db.update(dunningEvents).set({ status: "skipped", cancelReason: "rule_disabled" }).where(eq(dunningEvents.id, eventId));
+    await db.update(dunningEvents).set({ status: "skipped", cancelReason: "rule_disabled" }).where(expectedEvent);
     return "skipped";
   }
 
@@ -224,8 +272,11 @@ async function sendEvent(
     .limit(1);
   const [connection] = await db
     .select({
+      id: stripeConnections.id,
       status: stripeConnections.status,
       scope: stripeConnections.scope,
+      stripeAccountId: stripeConnections.stripeAccountId,
+      accessTokenEncrypted: stripeConnections.accessTokenEncrypted,
       syncFailures: stripeConnections.syncFailures,
       sendLockedReason: stripeConnections.sendLockedReason,
     })
@@ -246,7 +297,7 @@ async function sendEvent(
       status: "paused",
       lockedUntil: null,
       cancelReason: connection?.sendLockedReason ?? "sending_identity_not_ready",
-    }).where(eq(dunningEvents.id, eventId));
+    }).where(expectedEvent);
     return "paused";
   }
   const resolvedSender = await resolveSenderIdentity(row.org.id, row.invoice.connectionId);
@@ -255,41 +306,22 @@ async function sendEvent(
       status: "paused",
       lockedUntil: null,
       cancelReason: `sender_identity_${resolvedSender.reason}`,
-    }).where(eq(dunningEvents.id, eventId));
+    }).where(expectedEvent);
     return "paused";
   }
   const sender = resolvedSender.identity;
 
-  const currentApprovalHash = approvalHashFor({
-    ruleId: row.rule.id,
-    ruleVersion: row.rule.version,
-    category: row.rule.category,
-    tone: row.rule.tone,
-    recipients: row.rule.recipients ?? [],
-    requireApproval: row.rule.requireApproval,
-    invoiceId: row.invoice.id,
-    amountDueCents: row.invoice.amountDue,
-    dueDate: row.invoice.dueDate.toISOString(),
-    customerEmail: row.customer.email.trim().toLowerCase(),
-    orgBrandName: row.org.brandName,
-    orgReplyToEmail: row.org.replyToEmail,
-    senderVersionHash: sender.versionHash,
-  });
-  if (expectedStatus === "approved" && row.event.approvalHash !== currentApprovalHash) {
-    await db.update(dunningEvents).set({
-      status: "awaiting_approval",
-      approvedAt: null,
-      approvedBy: null,
-      approvalHash: null,
-    }).where(eq(dunningEvents.id, eventId));
-    return "paused";
+  const facts = await reminderFacts(row, sender.versionHash);
+  if (facts.diagnosis.kind === "skip" || facts.diagnosis.kind === "hold") {
+    const status = facts.diagnosis.kind === "skip" ? "skipped" : "paused";
+    await db.update(dunningEvents).set({ status, lockedUntil: null, cancelReason: facts.diagnosis.reason })
+      .where(and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, expectedStatus)));
+    return status;
   }
-
-  if (
-    expectedStatus !== "approved"
-    && row.rule.requireApproval
-    && row.event.approvalHash !== currentApprovalHash
-  ) {
+  const manualOnly = facts.action === "manual_review" || facts.action === "wait_retry"
+    || facts.diagnosis.category !== row.rule.category || row.rule.requireApproval || row.event.caseReviewRequired;
+  const hasManualApproval = Boolean(row.event.approvedBy && row.event.approvalHash === facts.hash);
+  if ((manualOnly || row.event.approvedBy || expectedStatus === "approved") && !hasManualApproval) {
     await db.update(dunningEvents).set({
       status: "awaiting_approval",
       approvedAt: null,
@@ -297,15 +329,12 @@ async function sendEvent(
       approvalHash: null,
       lockedUntil: null,
       cancelReason: "approval_required",
-    }).where(eq(dunningEvents.id, eventId));
+    }).where(and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, expectedStatus)));
     return "paused";
   }
 
   let activeAutomationAuthId: string | null = null;
-  if (
-    (expectedStatus === "pending" || expectedStatus === "sending")
-    && !row.rule.requireApproval
-  ) {
+  if (!hasManualApproval) {
     // V2.1 fail-closed: an active per-category authorization whose scope
     // snapshot still covers the current rule and sender identity is required
     // before any automatic send. Client state is never authoritative.
@@ -330,6 +359,7 @@ async function sendEvent(
         auth.snapshot as unknown as AutoSendSnapshot,
         row.rule,
         { ...row.org, resolvedSender: sender },
+        facts.action,
       );
     if (!covered) {
       if (auth) {
@@ -354,7 +384,7 @@ async function sendEvent(
 
   const verdict = await pauseVerdictFor(row.invoice);
   if (verdict !== "send") {
-    await db.update(dunningEvents).set({ status: verdict }).where(eq(dunningEvents.id, eventId));
+    await db.update(dunningEvents).set({ status: verdict }).where(expectedEvent);
     return verdict;
   }
 
@@ -362,12 +392,21 @@ async function sendEvent(
   if (provider.mode === "live") {
     try {
       const remote = await provider.getInvoiceStatus(row.invoice.connectionId, row.invoice.stripeInvoiceId);
-      if (!remote || remote.status !== "open" || remote.disputeOpen) {
-        await db.update(dunningEvents).set({ status: "skipped", cancelReason: "remote_invoice_not_open" }).where(eq(dunningEvents.id, eventId));
-        return "skipped";
+      if (!remote || !remote.current) throw new Error("remote_payment_context_unavailable");
+      const latest = diagnoseStripeInvoice({
+        ...row.invoice, ...remote.current, status: remote.status, disputeOpen: remote.disputeOpen,
+        stripePaymentContext: { ...row.invoice.stripePaymentContext, ...remote.current.stripePaymentContext },
+      });
+      if (latest.kind === "skip" || latest.kind === "hold" || latest.kind !== facts.diagnosis.kind
+        || latest.category !== facts.diagnosis.category || remote.current.amountRemaining !== row.invoice.amountRemaining
+        || remote.current.currency !== row.invoice.currency || remote.current.hostedUrl !== row.invoice.hostedUrl) {
+        const status = latest.kind === "skip" ? "skipped" : "paused";
+        await db.update(dunningEvents).set({ status, cancelReason: latest.kind === "skip" ? latest.reason : "stripe_reminder_facts_changed" })
+          .where(and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, expectedStatus)));
+        return status;
       }
     } catch {
-      await db.update(dunningEvents).set({ status: "paused", cancelReason: "remote_status_unavailable" }).where(eq(dunningEvents.id, eventId));
+      await db.update(dunningEvents).set({ status: "paused", cancelReason: "remote_status_unavailable" }).where(expectedEvent);
       return "paused";
     }
   }
@@ -375,12 +414,16 @@ async function sendEvent(
   // Atomic claim: only one worker may move this event from its expected state
   // into the send state. A concurrent approval/cron run therefore cannot send
   // the same event twice.
+  const claimUntil = new Date(Date.now() + 10 * 60_000);
+  const ownedClaim = and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, "sending"), eq(dunningEvents.lockedUntil, claimUntil));
+  let didDispatch = false;
   const claimed = await db
     .update(dunningEvents)
-    .set({ status: "sending", lockedUntil: new Date(Date.now() + 10 * 60_000), attempts: sql`${dunningEvents.attempts} + 1`, authorizationId: activeAutomationAuthId })
+    .set({ status: "sending", lockedUntil: claimUntil, attempts: sql`${dunningEvents.attempts} + 1`, authorizationId: activeAutomationAuthId })
     .where(and(
       eq(dunningEvents.id, eventId),
       eq(dunningEvents.status, expectedStatus),
+      eq(dunningEvents.caseReviewVersion, row.event.caseReviewVersion),
       lt(dunningEvents.attempts, MAX_SEND_ATTEMPTS),
       or(sql`${dunningEvents.lockedUntil} is null`, sql`${dunningEvents.lockedUntil} < now()`),
     ))
@@ -392,7 +435,8 @@ async function sendEvent(
       .where(eq(dunningEvents.id, eventId))
       .limit(1);
     if (current && current.attempts >= MAX_SEND_ATTEMPTS) {
-      await db.update(dunningEvents).set({ status: "failed", lockedUntil: null, cancelReason: "max_attempts" }).where(eq(dunningEvents.id, eventId));
+      await db.update(dunningEvents).set({ status: "failed", lockedUntil: null, cancelReason: "max_attempts" }).where(and(expectedEvent,
+        or(isNull(dunningEvents.lockedUntil), lt(dunningEvents.lockedUntil, new Date()))));
       return "failed";
     }
     return "skipped";
@@ -401,41 +445,49 @@ async function sendEvent(
   // Close the check/claim race: a void, uncollectible or dispute event may
   // arrive while we are preparing this send. Re-read the invoice after the
   // atomic claim and abandon the send if it is no longer collectible.
-  const [currentInvoice] = await db
-    .select({ status: invoices.status, disputeOpen: invoices.disputeOpen })
-    .from(invoices)
-    .where(eq(invoices.id, row.invoice.id))
-    .limit(1);
-  if (!currentInvoice || currentInvoice.status !== "open" || currentInvoice.disputeOpen) {
-    await db.update(dunningEvents).set({ status: "skipped", sentAt: null }).where(eq(dunningEvents.id, eventId));
-    return "skipped";
+  async function recheckClaim() {
+    const current = await reminderRow(eventId);
+    if (!current || current.event.status !== "sending" || current.event.lockedUntil?.getTime() !== claimUntil.getTime()
+      || claimUntil.getTime() <= Date.now() || current.invoice.status !== "open"
+      || current.invoice.amountRemaining <= 0 || current.invoice.disputeOpen || !current.rule.enabled) {
+      return { status: "skipped", reason: "invoice_no_longer_collectible" } as const;
+    }
+    if (!businessSendEnabled() || current.org.sendingStatus !== "active") {
+      return { status: "paused", reason: BUSINESS_SENDING_DISABLED } as const;
+    }
+    if (await hasLocalCollectionHold(current.invoice)) return { status: "paused", reason: CASE_COLLECTION_HOLD } as const;
+    const currentFacts = await reminderFacts(current, sender.versionHash);
+    const hold = stripeCollectionHold(current.customer.email, current.invoice.stripePaymentContext);
+    if (hold || currentFacts.diagnosis.kind === "hold") {
+      return { status: "paused", reason: hold ?? currentFacts.diagnosis.reason } as const;
+    }
+    if (activeAutomationAuthId) {
+      const [authorization] = await db.select({ id: automationAuthorizations.id }).from(automationAuthorizations)
+        .where(and(eq(automationAuthorizations.id, activeAutomationAuthId), eq(automationAuthorizations.status, "active"))).limit(1);
+      if (!authorization) return { status: "awaiting_approval", reason: "approval_required" } as const;
+    }
+    if (currentFacts.hash !== facts.hash || current.rule.requireApproval !== row?.rule.requireApproval
+      || current.event.approvalHash !== row?.event.approvalHash) {
+      return { status: "awaiting_approval", reason: "approval_changed" } as const;
+    }
+    return null;
   }
 
-  const { tier } = await getOrgTier(row.org.id);
-  const extraContacts = row.customer.billingContacts ?? [];
-  const ruleRecipients = row.rule.recipients ?? ["billing"];
-  const explicitRecipients = ruleRecipients.filter((value) => value.includes("@"));
-  const routeBilling = ruleRecipients.includes("billing") || ruleRecipients.length === 0;
-  // Deterministic order: primary debtor first, then stored billing contacts,
-  // then rule-level recipients. The tier only decides how many survive.
-  const candidates = Array.from(new Set([
-    row.customer.email.trim().toLowerCase(),
-    ...(routeBilling ? extraContacts.map((email) => email.trim().toLowerCase()) : []),
-    ...explicitRecipients.map((email) => email.trim().toLowerCase()),
-  ])).filter((email) => email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email));
-  const suppressedRecipients = candidates.length
-    ? await db
-        .select({ email: suppressionList.email })
-        .from(suppressionList)
-        .where(and(eq(suppressionList.orgId, row.org.id), inArray(suppressionList.email, candidates)))
-    : [];
-  const suppressedEmails = new Set(suppressedRecipients.map((item) => item.email));
-  // Suppressed addresses must not consume a slot, so cap after filtering.
-  const recipients = candidates
-    .filter((email) => !suppressedEmails.has(email))
-    .slice(0, Math.max(0, tier.maxRecipientsPerEmail));
+  async function releaseClaim(block: NonNullable<Awaited<ReturnType<typeof recheckClaim>>>) {
+    await db.update(dunningEvents).set({
+      status: block.status, cancelReason: block.reason, lockedUntil: null,
+      attempts: didDispatch ? undefined : sql`greatest(0, ${dunningEvents.attempts} - 1)`,
+      ...(block.status === "awaiting_approval" ? { approvalHash: null, approvedAt: null, approvedBy: null } : {}),
+    }).where(ownedClaim);
+    return block.status === "skipped" ? "skipped" : "paused";
+  }
+  const blockedAfterClaim = await recheckClaim();
+  if (blockedAfterClaim) return releaseClaim(blockedAfterClaim);
+
+  const { recipients } = facts;
   if (recipients.length === 0) {
-    await db.update(dunningEvents).set({ status: "skipped", cancelReason: "all_recipients_suppressed" }).where(eq(dunningEvents.id, eventId));
+    await db.update(dunningEvents).set({ status: "skipped", cancelReason: "all_recipients_suppressed" })
+      .where(ownedClaim);
     return "skipped";
   }
 
@@ -457,17 +509,10 @@ async function sendEvent(
   let inProgressCount = 0;
   let budgetPaused = false;
   let identityPaused = false;
-  let cancelledBeforeSend = false;
+  let policyPaused = false;
   for (const to of recipients) {
-    const [stillCollectible] = await db
-      .select({ status: invoices.status, disputeOpen: invoices.disputeOpen })
-      .from(invoices)
-      .where(eq(invoices.id, row.invoice.id))
-      .limit(1);
-    if (!stillCollectible || stillCollectible.status !== "open" || stillCollectible.disputeOpen) {
-      cancelledBeforeSend = true;
-      break;
-    }
+    const blockedBeforeSend = await recheckClaim();
+    if (blockedBeforeSend) return releaseClaim(blockedBeforeSend);
     const [delivery] = await db
       .select()
       .from(emailDeliveries)
@@ -481,6 +526,7 @@ async function sendEvent(
       if (delivery) sentCount++;
       continue;
     }
+    if (delivery.status === "manual_sent" || delivery.attemptState === "manual_confirmed") continue;
     if (delivery.attemptState === "unknown" || delivery.status === "unknown") {
       unknownCount++;
       continue;
@@ -509,33 +555,66 @@ async function sendEvent(
       if (delivery.status === "sending") inProgressCount++;
       continue;
     }
-    const email = buildDunningEmail({
-      brandName: row.org.brandName,
-      customerName: row.customer.name,
-      invoiceRef: row.invoice.stripeInvoiceId.replace("in_demo_", "#").slice(-8),
-      amountDueCents: row.invoice.amountRemaining,
-      currency: row.invoice.currency,
-      dueDate: row.invoice.dueDate,
-      hostedUrl: row.invoice.hostedUrl,
-      tone: row.rule.tone as "friendly" | "firm" | "final",
-      category: row.rule.category,
-      unsubscribeUrl:
-        getAppUrl() +
-        "/api/unsubscribe/" +
-        signToken({ email: to, orgId: row.org.id, type: "unsubscribe", exp: row.event.createdAt.getTime() + 180 * DAY }),
-    });
+    const email = renderReminderForRecipient(row, facts.action, to, facts.hostedUrl, false, facts.recoveryLink);
+    let lateBlock: Awaited<ReturnType<typeof recheckClaim>> = null;
     try {
       const result = await sendEmail({
         orgId: row.org.id,
         to,
         subject: email.subject,
         html: email.html,
+        text: email.text,
+        purpose: "customer",
+        beforeDispatch: async () => {
+          lateBlock = await recheckClaim();
+          if (!lateBlock) {
+            // Commit the handoff decision under the same invoice lock used by case writes.
+            // Provider I/O and result persistence stay outside the database transaction.
+            lateBlock = await db.transaction(async (tx) => {
+              const [currentConnection] = await tx.select().from(stripeConnections)
+                .where(and(eq(stripeConnections.id, connection.id), eq(stripeConnections.orgId, row.org.id)))
+                .for("update");
+              if (!currentConnection || currentConnection.status !== "active" || currentConnection.sendLockedReason
+                || currentConnection.accessTokenEncrypted !== connection.accessTokenEncrypted
+                || currentConnection.stripeAccountId !== connection.stripeAccountId
+                || currentConnection.scope !== connection.scope) {
+                return { status: "paused", reason: "stripe_connection_changed" } as const;
+              }
+              const [invoice] = await tx.select().from(invoices)
+                .where(eq(invoices.id, row.invoice.id)).for("update");
+              if (!invoice || invoice.status !== "open" || invoice.amountRemaining <= 0 || invoice.disputeOpen) {
+                return { status: "skipped", reason: "invoice_no_longer_collectible" } as const;
+              }
+              if (await hasLocalCollectionHold(invoice, tx)) {
+                return { status: "paused", reason: CASE_COLLECTION_HOLD } as const;
+              }
+              const currentStripeHold = stripeCollectionHold(row.customer.email, invoice.stripePaymentContext);
+              if (currentStripeHold) return { status: "paused", reason: currentStripeHold } as const;
+              const [claim] = await tx.select({ id: dunningEvents.id }).from(dunningEvents).where(and(
+                ownedClaim, eq(dunningEvents.caseReviewVersion, row.event.caseReviewVersion),
+              ));
+              if (!claim) return { status: "awaiting_approval", reason: "approval_changed" } as const;
+              const handedOff = await tx.update(emailDeliveries).set({ attemptState: "dispatching", updatedAt: new Date() })
+                .where(and(eq(emailDeliveries.id, delivery.id), eq(emailDeliveries.status, "sending")))
+                .returning({ id: emailDeliveries.id });
+              if (!handedOff.length) return { status: "awaiting_approval", reason: "approval_changed" } as const;
+              return null;
+            });
+          }
+          if (lateBlock) throw new TransportSendError("definitely_rejected", lateBlock.reason);
+          didDispatch = true;
+        },
         idempotencyKey: `dunning:${eventId}:${createHash("sha256").update(to).digest("hex").slice(0, 12)}`,
         connectionId: row.invoice.connectionId,
         sender,
       });
       lastResult = result;
       // Preserve the transport ledger link for every outcome, including unknown.
+      if (result.reason === BUSINESS_SENDING_DISABLED) {
+        await db.update(emailDeliveries).set({ status: "queued", updatedAt: new Date() })
+          .where(and(eq(emailDeliveries.id, delivery.id), eq(emailDeliveries.status, "sending")));
+        return releaseClaim({ status: "paused", reason: BUSINESS_SENDING_DISABLED });
+      }
       await db.update(emailDeliveries).set({ outboxId: result.id }).where(eq(emailDeliveries.id, delivery.id));
       if (result.status === "in_progress") {
         inProgressCount++;
@@ -610,6 +689,27 @@ async function sendEvent(
         }).where(eq(emailDeliveries.id, delivery.id));
         break;
       }
+      if (lateBlock) {
+        await db.update(emailDeliveries).set({ status: "queued", updatedAt: new Date() })
+          .where(and(eq(emailDeliveries.id, delivery.id), eq(emailDeliveries.status, "sending")));
+        return releaseClaim(lateBlock);
+      }
+      if (error instanceof TransportSendError && error.code === "delivery_retry_deferred") {
+        await db.update(emailDeliveries).set({ status: "failed", updatedAt: new Date() })
+          .where(and(eq(emailDeliveries.id, delivery.id), eq(emailDeliveries.status, "sending")));
+        await db.update(dunningEvents).set({
+          status: sentCount > 0 ? "partially_sent" : "failed",
+          lockedUntil: error.retryAt ?? new Date(Date.now() + 15 * 60_000),
+          cancelReason: error.code, attempts: didDispatch ? undefined : sql`greatest(0, ${dunningEvents.attempts} - 1)`,
+        }).where(ownedClaim);
+        return "in_progress";
+      }
+      if (error instanceof TransportSendError && error.code === RECEIVABLES_POLICY_BLOCKED) {
+        policyPaused = true;
+        await db.update(emailDeliveries).set({ status: "queued", updatedAt: new Date() })
+          .where(eq(emailDeliveries.id, delivery.id));
+        break;
+      }
       const unknown = !(error instanceof TransportSendError) || error.state === "unknown";
       if (unknown) unknownCount++;
       else failedCount++;
@@ -622,12 +722,10 @@ async function sendEvent(
       }).where(eq(emailDeliveries.id, delivery.id));
     }
   }
-  const finalStatus = budgetPaused
+  const finalStatus = budgetPaused || policyPaused
     ? "paused"
     : identityPaused
       ? "paused"
-    : cancelledBeforeSend
-      ? sentCount > 0 ? "partially_sent" : "cancelled"
       : sentCount > 0
         ? (failedCount > 0 || unknownCount > 0 || inProgressCount > 0 ? "partially_sent" : "sent")
         : inProgressCount > 0 && failedCount === 0 && unknownCount === 0
@@ -637,21 +735,19 @@ async function sendEvent(
             : "skipped";
   await db.update(dunningEvents).set({
     status: finalStatus,
-    sentAt: sentCount > 0 ? new Date() : null,
+    sentAt: sentCount > 0 ? new Date() : undefined,
     lockedUntil: null,
+    attempts: policyPaused && !didDispatch ? sql`greatest(0, ${dunningEvents.attempts} - 1)` : undefined,
     emailMessageId: lastResult?.id ?? null,
-    cancelReason: budgetPaused
+    cancelReason: policyPaused ? RECEIVABLES_POLICY_BLOCKED : budgetPaused
       ? "sending_budget_exceeded"
       : identityPaused
         ? "sender_identity_changed"
-      : cancelledBeforeSend
-        ? "invoice_no_longer_collectible"
         : null,
-  }).where(and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, "sending")));
+  }).where(ownedClaim);
   if (sentCount > 0) return "sent";
   if (inProgressCount > 0) return "in_progress";
-  if (budgetPaused || identityPaused) return "paused";
-  if (cancelledBeforeSend) return "skipped";
+  if (budgetPaused || identityPaused || policyPaused) return "paused";
   return failedCount > 0 || unknownCount > 0 ? "failed" : "skipped";
 }
 
@@ -744,13 +840,17 @@ export async function runDunningCycle(orgId?: string): Promise<CycleSummary> {
 
     let awaitingCreated = 0;
     for (const { invoice, customer } of invRows) {
+      if (stripeCollectionHold(customer.email, invoice.stripePaymentContext) || await hasLocalCollectionHold(invoice)) continue;
       const [latestFailure] = await db
         .select()
         .from(paymentFailures)
         .where(eq(paymentFailures.invoiceId, invoice.id))
         .orderBy(sql`${paymentFailures.occurredAt} desc`)
         .limit(1);
-      const category = latestFailure?.failureCategory ?? "invoice_unpaid";
+      const diagnosis = diagnoseStripeInvoice({ ...invoice, legacyFailure: latestFailure, now });
+      if (diagnosis.kind === "hold" || diagnosis.kind === "skip") continue;
+      const manualOnly = diagnosis.kind === "manual_review" || diagnosis.kind === "wait_retry";
+      const category = diagnosis.category === "unknown" ? "invoice_unpaid" : diagnosis.category;
       const anchor = latestFailure ? latestFailure.occurredAt : invoice.dueDate;
       const firstAt = firstInvoiceByCustomer.get(customer.id);
       const isNewCustomer = firstAt !== undefined && invoice.createdAtStripe.getTime() <= firstAt;
@@ -796,15 +896,19 @@ export async function runDunningCycle(orgId?: string): Promise<CycleSummary> {
 
       for (const o of due) {
         if (existingRuleIds.has(o.ruleId)) continue;
-        const inserted = await db.insert(dunningEvents).values({
-          invoiceId: invoice.id,
-          ruleId: o.ruleId,
-          status: o.requireApproval ? "awaiting_approval" : "pending",
-          scheduledAt: now,
-        }).onConflictDoNothing().returning({ id: dunningEvents.id });
+        const inserted = await db.transaction(async (tx) => {
+          const [latest] = await tx.select().from(invoices).where(eq(invoices.id, invoice.id)).for("update");
+          if (!latest || latest.status !== "open" || latest.disputeOpen || await hasLocalCollectionHold(latest, tx)) return [];
+          return tx.insert(dunningEvents).values({
+            invoiceId: invoice.id,
+            ruleId: o.ruleId,
+            status: o.requireApproval || manualOnly ? "awaiting_approval" : "pending",
+            scheduledAt: now,
+          }).onConflictDoNothing().returning({ id: dunningEvents.id });
+        });
         if (inserted.length > 0) {
           summary.eventsCreated++;
-          if (o.requireApproval) awaitingCreated++;
+          if (o.requireApproval || manualOnly) awaitingCreated++;
         }
       }
     }
@@ -846,23 +950,28 @@ export async function runDunningCycle(orgId?: string): Promise<CycleSummary> {
       .where(and(eq(dunningRules.orgId, org.id), eq(dunningEvents.status, "paused")));
     for (const p of pausedRows) {
       if (!p.rule.enabled) {
-        await db.update(dunningEvents).set({ status: "skipped", cancelReason: "rule_disabled" }).where(eq(dunningEvents.id, p.ev.id));
+        await db.update(dunningEvents).set({ status: "skipped", cancelReason: "rule_disabled" })
+          .where(and(eq(dunningEvents.id, p.ev.id), eq(dunningEvents.status, "paused")));
         continue;
       }
       const verdict = await pauseVerdictFor(p.inv);
       if (verdict === "send") {
+        if (stripeCollectionHold(p.cust.email, p.inv.stripePaymentContext) || await hasLocalCollectionHold(p.inv)) continue;
         await db
           .update(dunningEvents)
           .set({
-            status: p.rule.requireApproval ? "awaiting_approval" : "pending",
+            status: p.rule.requireApproval || p.ev.caseReviewRequired ? "awaiting_approval" : "pending",
+            scheduledAt: p.ev.caseReviewRequired ? now : p.ev.scheduledAt,
             approvalHash: null,
             approvedAt: null,
             approvedBy: null,
             cancelReason: null,
           })
-          .where(and(eq(dunningEvents.id, p.ev.id), eq(dunningEvents.status, "paused")));
+          .where(and(eq(dunningEvents.id, p.ev.id), eq(dunningEvents.status, "paused"),
+            eq(dunningEvents.caseReviewVersion, p.ev.caseReviewVersion)));
       } else if (verdict === "skipped") {
-        await db.update(dunningEvents).set({ status: "skipped", cancelReason: "pause_condition_terminal" }).where(eq(dunningEvents.id, p.ev.id));
+        await db.update(dunningEvents).set({ status: "skipped", cancelReason: "pause_condition_terminal" })
+          .where(and(eq(dunningEvents.id, p.ev.id), eq(dunningEvents.status, "paused")));
       }
     }
 
@@ -934,45 +1043,28 @@ export async function runDunningCycle(orgId?: string): Promise<CycleSummary> {
 }
 
 /** Manual approval from the queue: send immediately (pause checks still apply). */
-export async function approveAndSend(eventId: string, approvedBy?: string): Promise<SendOutcome> {
+export async function approveAndSend(eventId: string, approvedBy: string, reviewedHash: string): Promise<SendOutcome> {
   if (!businessSendEnabled()) {
     console.log(`[dunning] approve skipped: ${BUSINESS_SENDING_DISABLED}`);
     return "skipped";
   }
-  const [row] = await db
-    .select({ event: dunningEvents, rule: dunningRules, invoice: invoices, customer: customers, org: orgs })
-    .from(dunningEvents)
-    .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
-    .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
-    .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .innerJoin(orgs, eq(orgs.id, dunningRules.orgId))
-    .where(and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, "awaiting_approval")))
-    .limit(1);
+  const row = await reminderRow(eventId);
   if (!row) return "skipped";
-  const resolvedSender = await resolveSenderIdentity(row.org.id, row.invoice.connectionId);
-  if (!resolvedSender.ok) return "paused";
-  const approvalHash = approvalHashFor({
-    ruleId: row.rule.id,
-    ruleVersion: row.rule.version,
-    category: row.rule.category,
-    tone: row.rule.tone,
-    recipients: row.rule.recipients ?? [],
-    requireApproval: row.rule.requireApproval,
-    invoiceId: row.invoice.id,
-    amountDueCents: row.invoice.amountDue,
-    dueDate: row.invoice.dueDate.toISOString(),
-    customerEmail: row.customer.email.trim().toLowerCase(),
-    orgBrandName: row.org.brandName,
-    orgReplyToEmail: row.org.replyToEmail,
-    senderVersionHash: resolvedSender.identity.versionHash,
-  });
-  await db.update(dunningEvents).set({
+  const reviewed = await prepareReminderApproval(row);
+  if (!approvedBy || !reviewed || reviewed.hash !== reviewedHash) return "paused";
+  const approved = await db.update(dunningEvents).set({
     status: "approved",
     approvedBy: approvedBy ?? null,
     approvedAt: new Date(),
-    approvalHash,
+    approvalHash: reviewed.hash,
+    caseReviewRequired: false,
     ruleVersion: row.rule.version,
-  }).where(eq(dunningEvents.id, eventId));
+  }).where(and(eq(dunningEvents.id, eventId), eq(dunningEvents.status, "awaiting_approval"),
+    eq(dunningEvents.caseReviewVersion, row.event.caseReviewVersion)))
+    .returning({ id: dunningEvents.id });
+  if (approved.length === 0) return "skipped";
+  const { recordReceivablesEvent } = await import("@/lib/receivables-telemetry");
+  await recordReceivablesEvent({ event: "followup_approved", orgId: row.rule.orgId, dedupeKey: "first" });
   return sendEvent(eventId, "approved");
 }
 

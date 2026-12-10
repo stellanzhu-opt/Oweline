@@ -1,4 +1,4 @@
-import { LayoutDashboard, FileText, CheckSquare, SlidersHorizontal, Settings, CreditCard, Mail, LogOut, BookOpen, BarChart3, UserRound, ShieldCheck } from "lucide-react";
+import { LayoutDashboard, FileText, CheckSquare, SlidersHorizontal, Settings, CreditCard, Mail, Bell, LogOut, BookOpen, BarChart3, UserRound, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/brand-logo";
 import Link from "next/link";
 import { signOutAction } from "@/app/actions";
@@ -13,6 +13,7 @@ import { NavLink } from "@/components/nav-link";
 import { getLang, createT, type DictKey } from "@/i18n";
 import { requireLegalAcceptance } from "@/lib/security/authz";
 import { hasActiveConnection } from "@/lib/stripe/account";
+import { workbenchEnabled } from "@/lib/receivables/rollout";
 
 const NAV_WORKSPACE: [string, DictKey, React.ReactNode][] = [
   ["/dashboard", "nav.overview", <LayoutDashboard key="i" />],
@@ -20,6 +21,7 @@ const NAV_WORKSPACE: [string, DictKey, React.ReactNode][] = [
   ["/dashboard/approvals", "nav.approvals", <CheckSquare key="i" />],
   ["/dashboard/rules", "nav.rules", <SlidersHorizontal key="i" />],
   ["/dashboard/outbox", "nav.outbox", <Mail key="i" />],
+  ["/dashboard/notifications", "nav.notifications", <Bell key="i" />],
 ];
 
 const NAV_ACCOUNT: [string, DictKey, React.ReactNode][] = [
@@ -38,6 +40,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const t = createT(lang);
 
   const [org] = await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.ownerUserId, session.user!.id!)).limit(1);
+  const showWorkbench = org != null && workbenchEnabled(org.id);
   const [planRow] = org
     ? await db.select({ plan: plansBilling.plan, status: plansBilling.status, trialEndsAt: plansBilling.trialEndsAt }).from(plansBilling).where(eq(plansBilling.userId, session.user!.id!)).limit(1)
     : [undefined];
@@ -86,7 +89,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
         <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label={t("brand.name")}>
           <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-muted">{lang === "zh" ? "工作区" : "Workspace"}</p>
-          {NAV_WORKSPACE.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}
+          {showWorkbench && <NavLink href="/dashboard/receivables" icon={<LayoutDashboard />}>{lang === "zh" ? "应收工作台" : "Receivables"}</NavLink>}
+          {NAV_WORKSPACE.map(([href, key, icon]) => <NavLink key={href} href={showWorkbench && href === "/dashboard" ? "/dashboard/overview" : href} icon={icon}>{t(key)}</NavLink>)}
           <p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-muted">{lang === "zh" ? "账户" : "Account"}</p>
           {NAV_ACCOUNT.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}
           <p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-muted">{lang === "zh" ? "帮助" : "Help"}</p>
@@ -125,7 +129,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </div>
         <div className="mb-6 flex flex-col gap-2 lg:hidden">
           <div className="flex gap-1 overflow-x-auto pb-1">
-            {NAV_WORKSPACE.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}
+            {showWorkbench && <NavLink href="/dashboard/receivables" icon={<LayoutDashboard />}>{lang === "zh" ? "应收工作台" : "Receivables"}</NavLink>}
+            {NAV_WORKSPACE.map(([href, key, icon]) => <NavLink key={href} href={showWorkbench && href === "/dashboard" ? "/dashboard/overview" : href} icon={icon}>{t(key)}</NavLink>)}
           </div>
           <div className="flex gap-1 overflow-x-auto pb-1">
             {NAV_ACCOUNT.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}

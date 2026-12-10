@@ -82,7 +82,7 @@ export const channels: Record<Lang, DocGroup> = {
         summary: "A seven-day recovery snapshot delivered to the owner and your chat channels.",
         minutes: 3,
         figure: "channels",
-        intro: "Once a week, Oweline sends a rolling 7-day summary: overdue totals by aging bucket, recovered amounts split by attribution, pending approvals and top recovered customers.",
+        intro: "Once a week, Oweline sends a rolling 7-day summary: overdue totals by aging bucket, paid amounts grouped by the Legacy 14-day follow-up window, pending approvals and top recovered customers.",
         prerequisites: ["Access to Settings"],
         sections: [
           { heading: "Control delivery", steps: [
@@ -180,7 +180,7 @@ export const channels: Record<Lang, DocGroup> = {
         summary: "发送给所有者和聊天通道的七天回款快照。",
         minutes: 3,
         figure: "channels",
-        intro: "每周一次，Oweline 发送滚动 7 天摘要：按账龄分桶的逾期总额、按归因拆分的回款金额、待审批数量和回款 Top 客户。",
+        intro: "每周一次，Oweline 发送滚动 7 天摘要：按账龄分桶的逾期总额、按 14 天历史跟进窗口分组的回款金额、待审批数量和回款 Top 客户。",
         prerequisites: ["可以访问 Settings"],
         sections: [
           { heading: "控制送达", steps: [

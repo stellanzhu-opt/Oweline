@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle, Table, Th, Td, Badge, Input }
 import { FilterTabs } from "@/components/filter-tabs";
 import { InfoHint } from "@/components/ui/info-hint";
 import { getLang, createT, type DictKey } from "@/i18n";
+import { mayOpenRecoveryLink } from "@/lib/stripe/recovery-links";
 
 export const dynamic = "force-dynamic";
 
@@ -115,7 +116,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                   <tr key={inv.id}>
                     <Td>
                       <span className="font-medium">{cust.name ?? "—"}</span>
-                      <span className="block text-xs text-muted-foreground">{cust.email}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {inv.stripePaymentContext?.recipientMissing === true ? t("inv.emailMissing") : cust.email || t("inv.emailMissing")}
+                      </span>
                     </Td>
                     <Td className="font-medium">{formatUsd(inv.amountDue)}</Td>
                     <Td>{inv.dueDate.toISOString().slice(0, 10)}</Td>
@@ -134,8 +137,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                       </Badge>
                     </Td>
                     <Td className="text-xs text-muted-foreground">
-                      {inv.hostedUrl ? (
-                        <a href={inv.hostedUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                      {mayOpenRecoveryLink(inv) ? (
+                        <a href={`/dashboard/invoices/${inv.id}/recovery`} target="_blank" rel="noreferrer" className="text-primary hover:underline">
                           {inv.stripeInvoiceId.slice(-10)}
                         </a>
                       ) : (

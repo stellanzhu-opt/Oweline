@@ -5,6 +5,8 @@ export type TransportKind =
   | "smtp"
   | "byo_esp";
 
+export type MailPurpose = "customer" | "test" | "system";
+
 export type TransportCapabilities = {
   deliveryEvents: boolean;
   complaintEvents: boolean;
@@ -20,6 +22,7 @@ export type ImmutableMail = {
   to: string;
   subject: string;
   html: string;
+  text?: string;
   fromEmail: string;
   fromName: string;
   replyToEmail: string;
@@ -29,6 +32,7 @@ export type ImmutableMail = {
   transportKind: TransportKind;
   transportConnectionId: string | null;
   providerAccountId: string;
+  purpose: MailPurpose;
   allowUnvalidated?: boolean;
 };
 

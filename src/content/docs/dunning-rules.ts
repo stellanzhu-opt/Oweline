@@ -91,7 +91,7 @@ export const dunningRules: Record<Lang, DocGroup> = {
         figure: "autosend",
         intro: "Auto-send is not a global switch. Each failure category is delegated separately, only after it has proven itself, and the exact scope you approved is recorded as a snapshot.",
         prerequisites: [
-          "5 approved sends and at least 1 attributed recovery in that category",
+          "5 approved sends and at least 1 payment with a follow-up observed in the prior 14 days in that category",
           "An active, tested sender identity with the current identity revision",
           "A verified Reply-To address and configured brand name",
           "Provider policy approval for the selected transport and no billing or compliance hold",
@@ -208,7 +208,7 @@ export const dunningRules: Record<Lang, DocGroup> = {
         figure: "autosend",
         intro: "自动发送不是全局开关。每个失败类别单独授权，且只在积累足够证据后开放，你批准的确切范围会以快照形式记录在案。",
         prerequisites: [
-          "该类别已有 5 次已审批发送和至少 1 次归因回款",
+          "该类别已有 5 次已审批发送，且至少 1 笔回款前 14 天内观察到 Oweline 跟进（历史推断）",
           "已激活、已通过测试且 identity revision 当前有效的发件身份",
           "已验证的 Reply-To 地址和已配置的品牌名",
           "所选发送通道的服务商政策已获批，且不存在账单或合规暂停",

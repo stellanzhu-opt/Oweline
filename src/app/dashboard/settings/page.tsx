@@ -35,6 +35,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p className="text-sm text-muted-foreground">{t("st.subGeneral")}</p>
       </div>
       <SettingsTabs active="general" />
+      <div className="flex gap-4">
+        <Link className="underline" href="/dashboard/notifications">{lang === "zh" ? "内部提醒与偏好" : "Internal notifications and preferences"}</Link>
+        <Link className="underline" href="/dashboard/notifications/weekly">{lang === "zh" ? "每周健康报告预览" : "Weekly health report preview"}</Link>
+      </div>
 
       {errorKey && (
         <div className="rounded-lg border border-warning/25 bg-warning/10 p-4 text-sm text-warning">

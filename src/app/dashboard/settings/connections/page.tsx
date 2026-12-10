@@ -1,6 +1,6 @@
 import { getReadyDb, db } from "@/db";
-import { orgs, stripeConnections, webhookEndpoints } from "@/db/schema";
-import { asc, desc, eq } from "drizzle-orm";
+import { invoices, orgs, stripeConnections, webhookEndpoints } from "@/db/schema";
+import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { simulateConnectAction, disconnectAction, runBackfillAction, connectByoKeyAction, createWebhookEndpointAction, deleteWebhookEndpointAction, testWebhookEndpointAction } from "@/app/actions";
 import { getStripeMode } from "@/lib/stripe/provider";
@@ -19,6 +19,7 @@ import { ERROR_KEYS } from "../error-keys";
 import { SettingsTabs } from "../settings-tabs";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { upgradePlanForConnectionLimit } from "@/lib/plans/access-policy";
+import { stripeSyncState } from "@/lib/stripe/connection-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,11 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     ? await db.select().from(stripeConnections).where(eq(stripeConnections.orgId, org.id)).orderBy(asc(stripeConnections.createdAt))
     : [];
   const conn = primaryConnection(conns);
+  const invoiceCounts = conns.length > 0
+    ? await db.select({ connectionId: invoices.connectionId, count: count() }).from(invoices)
+      .where(inArray(invoices.connectionId, conns.map(({ id }) => id))).groupBy(invoices.connectionId)
+    : [];
+  const invoicesByConnection = new Map(invoiceCounts.map(({ connectionId, count }) => [connectionId, count]));
   const activeConnectionCount = conns.filter(isUsableActiveConnection).length;
   const hasActiveConn = hasActiveConnection(conns);
   const tier = org ? (await getOrgTier(org.id)).tier : null;
@@ -142,7 +148,17 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                     {" · "}
                     {row.webhookSecretEncrypted ? t("st.webhookConfigured") : t("st.webhookMissing")}
                   </p>
+                  {row.status === "active" && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t(`st.syncState.${stripeSyncState(row, invoicesByConnection.get(row.id) ?? 0)}`)}
+                    </p>
+                  )}
                 </div>
+                {row.status === "active" && (
+                  <a className="text-sm text-primary underline" href={`/dashboard/settings/connections/recovery?connection=${row.id}`}>
+                    {lang === "zh" ? "付款入口" : "Payment links"}
+                  </a>
+                )}
                 <details className="min-w-0">
                   <summary className="inline-flex cursor-pointer list-none items-center rounded-md border border-input px-3 py-1.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/5">
                     {t("st.disconnect")}

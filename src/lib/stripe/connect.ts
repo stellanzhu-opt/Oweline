@@ -1,4 +1,3 @@
-import Stripe from "stripe";
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { stripeConnections } from "@/db/schema";
@@ -9,6 +8,7 @@ import {
   validateByoKey,
 } from "./byo-key";
 import { canAddStripeConnection } from "@/lib/plans/access-policy";
+import { getStripe } from "./live";
 
 export type ProbeResult =
   | { ok: true; accountId: string; accountName: string | null }
@@ -21,7 +21,7 @@ export type ProbeResult =
 export async function probeRestrictedKey(rawKey: string): Promise<ProbeResult> {
   const validation = validateByoKey(rawKey);
   if (!validation.ok) return { ok: false, reason: "invalid_key" };
-  const stripe = new Stripe(rawKey.trim());
+  const stripe = getStripe(rawKey.trim(), { timeout: 5000, maxNetworkRetries: 0 });
   let accountId: string;
   let accountName: string | null = null;
   try {
@@ -66,8 +66,11 @@ export async function saveByoConnection(input: {
       : null,
     scope: byoScope(),
     status: "active" as const,
-    sendLockedReason: null,
     syncFailures: 0,
+    syncStatus: null,
+    syncAttemptedAt: null,
+    syncDetails: null,
+    lastSyncAt: null,
     label: input.label?.trim() || null,
   };
 
@@ -108,7 +111,11 @@ export async function saveByoConnection(input: {
         return { ok: false as const, reason: "connection_limit" as const };
       }
       if (existing) {
-        await tx.update(stripeConnections).set(values).where(eq(stripeConnections.id, existing.id));
+        await tx.update(stripeConnections).set({
+          ...values,
+          sendLockedReason: sql`case when ${stripeConnections.sendLockedReason} = 'reconciliation_failed'
+            then null else ${stripeConnections.sendLockedReason} end`,
+        }).where(eq(stripeConnections.id, existing.id));
         return { ok: true as const, connectionId: existing.id };
       }
 

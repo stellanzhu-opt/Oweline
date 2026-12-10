@@ -11,6 +11,8 @@ import { getCurrentUser } from "@/lib/security/authz";
 import { recordSecurityEvent } from "@/lib/security/events";
 import { getOrgTier } from "@/lib/plans/plan";
 import { canAddStripeConnection } from "@/lib/plans/access-policy";
+import { recordReceivablesEvent } from "@/lib/receivables-telemetry";
+import { workbenchEnabled } from "@/lib/receivables/rollout";
 
 function redirectAndClear(url: string, req: NextRequest) {
   const response = NextResponse.redirect(new URL(url, req.url));
@@ -63,7 +65,10 @@ export async function GET(req: NextRequest) {
       });
       return redirectAndClear("/dashboard/settings/connections?error=oauth_account_in_use", req);
     }
-    const values = { status: "active", stripeAccountId: accountId, accessTokenEncrypted: encrypt(accessToken), scope };
+    const values = {
+      status: "active", stripeAccountId: accountId, accessTokenEncrypted: encrypt(accessToken), scope,
+      webhookSecretEncrypted: null, lastSyncAt: null, syncStatus: null, syncDetails: null, syncAttemptedAt: null,
+    };
     const { tier } = await getOrgTier(org.id);
     const capacity = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`stripe-connections:${org.id}`}))`);
@@ -130,8 +135,17 @@ export async function GET(req: NextRequest) {
       ))
       .limit(1);
     if (!connection) return redirectAndClear("/dashboard/settings/connections?error=oauth_failed", req);
+    await recordReceivablesEvent({ event: "stripe_connected", orgId: org.id, dedupeKey: "first" });
     const provider = await getProviderForConnection(connection);
-    await provider.reconcile(connectionId);
+    try {
+      const result = await provider.reconcile(connectionId);
+      if (result.syncStatus === "partial" || result.syncStatus === "permission_limited") {
+        return redirectAndClear("/dashboard/settings/connections?connected=1&warning=first_sync_failed", req);
+      }
+    } catch {
+      return redirectAndClear("/dashboard/settings/connections?connected=1&warning=first_sync_failed", req);
+    }
+    if (workbenchEnabled(org.id)) return redirectAndClear("/dashboard/receivables", req);
     const token = await runHealthCheck(org.id);
     return redirectAndClear(`/audit/report/${token}`, req);
   } catch {

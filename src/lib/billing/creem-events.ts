@@ -21,6 +21,7 @@ import { enforceTierStripeConnections } from "@/lib/plans/resource-cap";
 import { grantSendingBudget } from "@/lib/email/sending-budget";
 import { applyDowngradeLocks, clearPlanLocks } from "@/lib/billing/resource-locks";
 import { orgs } from "@/db/schema";
+import { insertReceivablesEvent } from "@/lib/receivables-telemetry";
 import {
   listEntitlementWindows,
   openEntitlementWindow,
@@ -650,6 +651,12 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>,
     billingSource: "creem",
     status: intent.status,
   }, executor);
+  if (intent.status === "canceled") {
+    const orgId = await orgIdForOwner(row.userId, executor);
+    if (orgId) await insertReceivablesEvent(executor, {
+      event: "subscription_cancelled", orgId, dedupeKey: intent.subscriptionId,
+    });
+  }
 
   const tx = intent.snapshot.lastTransaction;
   if (tx && (tx.paidCents ?? 0) > 0) {
@@ -698,6 +705,9 @@ async function applySyncIntent(intent: Extract<BillingIntent, { kind: "sync" }>,
         await enforceLimits(row.userId, entry.tier, executor);
         const changedOrgId = await orgIdForOwner(row.userId, executor);
         if (changedOrgId) {
+          await insertReceivablesEvent(executor, {
+            event: "subscription_started", orgId: changedOrgId, dedupeKey: intent.subscriptionId,
+          }, paidAt);
           // A trial that converts keeps the room it already had this month.
           // Every other tier change starts the new window from the tier limit.
           const previous = pickActiveSegment(windows, paidAt);

@@ -9,6 +9,8 @@ import {
   releaseExpiredDomainReservations,
 } from "@/lib/email/identity-service";
 import { businessSendEnabled } from "@/lib/ops-switches";
+import { drainStripeMerchantEvents } from "@/lib/stripe/merchant-events";
+import { runReceivableAlerts } from "@/lib/receivables/alerts";
 
 /**
  * Hourly cron. Production/live requires a valid CRON_SECRET.
@@ -31,9 +33,11 @@ async function runCron(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   await getReadyDb();
+  const stripeEvents = await drainStripeMerchantEvents();
   const summary = await runDunningCycle();
   // Retention job: at most one digest per org every 7 days, claimed atomically.
   const digests = await runWeeklyDigests();
+  const alerts = await runReceivableAlerts();
   const webhooks = await deliverPendingWebhooks();
   const sendingDomains = await refreshPendingSendingDomains();
   const releasedDomains = await releaseExpiredDomainReservations();
@@ -41,7 +45,9 @@ async function runCron(req: NextRequest) {
     ok: true,
     businessSending: businessSendEnabled() ? "enabled" : "disabled",
     summary,
+    stripeEvents,
     digests,
+    alerts,
     webhooks,
     sendingDomains,
     releasedDomains,

@@ -5,15 +5,29 @@ import {
   auditReports,
   callOutcomes,
   customers,
+  copilotDraftVersions,
   dunningEvents,
   dunningRules,
   emailOutbox,
+  emailDeliveries,
+  externalPayments,
   invoices,
   mailboxConnections,
   notificationChannels,
   orgs,
+  paymentFacts,
+  paymentLedgerCoverage,
   paymentFailures,
   plansBilling,
+  receivableAlerts,
+  receivableAlertDeliveries,
+  receivableCaseEvents,
+  receivableCases,
+  receivableReviews,
+  receivablesProductEvents,
+  receivableTasks,
+  recoveryAttributions,
+  recoveryLinks,
   stripeConnections,
   suppressionList,
   trialLedger,
@@ -77,6 +91,36 @@ export async function GET() {
     .from(dunningEvents)
     .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
     .where(eq(dunningRules.orgId, org.id));
+  const [cases, caseEvents, tasks, reviews, external, facts, attribution, alerts, alertDeliveries, drafts, productEvents, deliveries, coverage, links] = await Promise.all([
+    db.select().from(receivableCases).where(eq(receivableCases.orgId, org.id)),
+    db.select().from(receivableCaseEvents).where(eq(receivableCaseEvents.orgId, org.id)),
+    db.select().from(receivableTasks).where(eq(receivableTasks.orgId, org.id)),
+    db.select().from(receivableReviews).where(eq(receivableReviews.orgId, org.id)),
+    db.select().from(externalPayments).where(eq(externalPayments.orgId, org.id)),
+    db.select().from(paymentFacts).where(eq(paymentFacts.orgId, org.id)),
+    db.select({ record: recoveryAttributions }).from(recoveryAttributions)
+      .innerJoin(paymentFacts, eq(paymentFacts.id, recoveryAttributions.paymentFactId)).where(eq(paymentFacts.orgId, org.id)),
+    db.select().from(receivableAlerts).where(eq(receivableAlerts.orgId, org.id)),
+    db.select({
+      id: receivableAlertDeliveries.id, alertId: receivableAlertDeliveries.alertId,
+      channelId: receivableAlertDeliveries.channelId, status: receivableAlertDeliveries.status,
+      attempts: receivableAlertDeliveries.attempts, sentAt: receivableAlertDeliveries.sentAt,
+    }).from(receivableAlertDeliveries)
+      .innerJoin(receivableAlerts, eq(receivableAlerts.id, receivableAlertDeliveries.alertId)).where(eq(receivableAlerts.orgId, org.id)),
+    db.select().from(copilotDraftVersions).where(eq(copilotDraftVersions.orgId, org.id)),
+    db.select({ event: receivablesProductEvents.event, createdAt: receivablesProductEvents.createdAt })
+      .from(receivablesProductEvents).where(eq(receivablesProductEvents.orgId, org.id)),
+    db.select().from(emailDeliveries).where(eq(emailDeliveries.orgId, org.id)),
+    db.select({
+      connectionId: paymentLedgerCoverage.connectionId, lastCompleteAt: paymentLedgerCoverage.lastCompleteAt,
+      coveredThrough: paymentLedgerCoverage.coveredThrough, failureCode: paymentLedgerCoverage.failureCode,
+    }).from(paymentLedgerCoverage).where(eq(paymentLedgerCoverage.orgId, org.id)),
+    db.select({
+      connectionId: recoveryLinks.connectionId, kind: recoveryLinks.kind,
+      url: recoveryLinks.url, verifiedAt: recoveryLinks.verifiedAt,
+    }).from(recoveryLinks).innerJoin(stripeConnections, eq(stripeConnections.id, recoveryLinks.connectionId))
+      .where(eq(stripeConnections.orgId, org.id)),
+  ]);
 
   const payload = {
     exportedAt: new Date().toISOString(),
@@ -94,6 +138,7 @@ export async function GET() {
       brandName: org.brandName,
       replyToEmail: org.replyToEmail,
       timezone: org.timezone,
+      receivableAlertPreferences: org.receivableAlertPreferences,
       createdAt: org.createdAt,
     },
     connections: connections.map(exportStripeConnection),
@@ -108,8 +153,13 @@ export async function GET() {
     notificationChannels: channelRows,
     auditReports: auditRows,
     billing: billingRows,
-    trialLedger: ledgerRows,
+    trialLedger: ledgerRows.map(({ id, userId, orgId, emailNormalized, createdAt }) => ({ id, userId, orgId, emailNormalized, createdAt })),
     mailboxConnections: mailboxRows,
+    receivableCases: cases, receivableCaseEvents: caseEvents, receivableTasks: tasks, receivableReviews: reviews,
+    externalPayments: external, paymentFacts: facts, recoveryAttributions: attribution.map(({ record }) => record),
+    receivableAlerts: alerts, receivableAlertDeliveries: alertDeliveries, copilotDraftVersions: drafts,
+    receivablesProductEvents: productEvents, emailDeliveries: deliveries,
+    paymentLedgerCoverage: coverage, recoveryLinks: links,
   };
 
   await recordSecurityEvent({ type: "email.exported", userId: current.user.id, orgId: org.id, metadata: { format: "account-json" } });

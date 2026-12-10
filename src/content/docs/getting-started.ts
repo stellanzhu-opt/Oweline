@@ -18,7 +18,7 @@ export const gettingStarted: Record<Lang, DocGroup> = {
           { heading: "How a failure becomes a recovery", paragraphs: [
             "Every synced failure lands in one of four categories: soft decline (retryable), expired card, hard decline (do not retry) or invoice unpaid.",
             "Each category runs the dunning rules you configured and produces email drafts. By default nothing is sent without your approval.",
-            "When an invoice is paid within the attribution window, the dashboard records who resolved it: Stripe's own retry engine (stripe_auto) or an approved follow-up (our_flow).",
+            "The Legacy report groups paid invoices by whether Oweline follow-up was observed within the preceding 14 days.",
           ] },
           { heading: "What stays under your control", paragraphs: [
             "Approval is on by default for every category. Once a category has a track record of approved sends and recoveries, you can hand that single category to the engine through a scoped authorization - see Auto-send authorization.",
@@ -79,7 +79,7 @@ export const gettingStarted: Record<Lang, DocGroup> = {
             { title: "Click Approve & send", detail: "The message enters Outbox only if the current sender identity, Reply-To, provider policy, billing state and sending limits all pass. If blocked, it stays in Approvals." },
           ] },
           { heading: "Watch the attribution", paragraphs: [
-            "When the customer pays, the attribution card on the dashboard marks the recovery as our_flow. Payments resolved by Stripe's own retries are marked stripe_auto. Those two numbers decide when a category becomes eligible for auto-send.",
+            "The legacy key our_flow records an Oweline follow-up within 14 days before payment. The key stripe_auto records no such observation. Eligibility uses the category's approved sends and its payments with observed follow-up.",
           ] },
         ],
         faq: [
@@ -104,7 +104,7 @@ export const gettingStarted: Record<Lang, DocGroup> = {
           { heading: "失败如何变成回款", paragraphs: [
             "同步进来的失败付款先被归入四类：软拒付（可重试）、卡片过期、硬拒付（不可重试）、发票未付。",
             "每一类按你配置的催收规则生成邮件草稿；默认全部需要审批后才发送。",
-            "发票在归因窗口内回款后，工作台会记录是谁解决的：Stripe 自动重试（stripe_auto）还是我们的跟进（our_flow）。",
+            "历史报表按付款前 14 天内是否观察到 Oweline 跟进，对已付款发票分组。",
           ] },
           { heading: "你始终保留的控制", paragraphs: [
             "所有类别默认需要审批。某一类积累足够的发送与回款记录后，可以单独对这一类开启带范围快照的自动发送——见「自动发送授权」。",
@@ -165,7 +165,7 @@ export const gettingStarted: Record<Lang, DocGroup> = {
             { title: "点击 Approve & send", detail: "只有当前发件身份、Reply-To、服务商政策、账单状态和发送额度全部通过时，邮件才会进入 Outbox；否则事件留在审批队列。" },
           ] },
           { heading: "观察归因", paragraphs: [
-            "客户付款后，工作台的归因卡片把这次回款记为 our_flow；Stripe 自己重试成功的记为 stripe_auto。这两个数字决定一个类别何时有资格开启自动发送。",
+            "历史值 our_flow 表示付款前 14 天内观察到 Oweline 跟进，stripe_auto 表示窗口内未观察到。自动发送资格依据该类别的已批准发送和观察到跟进的回款。",
           ] },
         ],
         faq: [

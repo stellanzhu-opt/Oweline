@@ -23,7 +23,7 @@ if compgen -G "${ROOT}/.env*" >/dev/null; then
   exit 1
 fi
 : "${NEXT_PUBLIC_APP_URL:?NEXT_PUBLIC_APP_URL must be set to the production origin, for example https://www.oweline.com}"
-if ! [[ "${NEXT_PUBLIC_APP_URL}" =~ ^https://[^[:space:]/]+ ]]; then
+if ! [[ "${NEXT_PUBLIC_APP_URL}" =~ ^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]*[a-zA-Z0-9])?$ ]]; then
   echo "NEXT_PUBLIC_APP_URL must be an https:// origin, got: ${NEXT_PUBLIC_APP_URL}" >&2
   exit 1
 fi
@@ -70,7 +70,7 @@ if [[ -n "${STRAY_ORIGIN}" ]]; then
 fi
 # The production origin has to be present, otherwise the bundle was built
 # without the environment and every absolute link is broken.
-if ! grep -rq "${NEXT_PUBLIC_APP_URL}" "${ARTIFACT_DIR}/.next" 2>/dev/null; then
+if ! grep -rFq -- "${NEXT_PUBLIC_APP_URL}" "${ARTIFACT_DIR}/.next" 2>/dev/null; then
   echo "the built bundle does not contain ${NEXT_PUBLIC_APP_URL}" >&2
   exit 1
 fi

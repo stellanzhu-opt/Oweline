@@ -44,7 +44,7 @@ jobs:
           retention-days: 7
 
   deploy:
-    if: github.event.inputs.confirm == 'deploy'
+    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'deploy'
     needs: build
     runs-on: ubuntu-latest
     environment: production
