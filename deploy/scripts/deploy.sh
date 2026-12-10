@@ -51,8 +51,12 @@ for required in server.js scripts/worker.mjs scripts/worker-health.mjs drizzle d
 done
 
 if [[ -f "${RELEASE_DIR}/deploy/runtime-overlay.json" ]]; then
-  command -v node >/dev/null 2>&1 || { echo "node is required for the runtime secret overlay" >&2; exit 1; }
-  node "${RELEASE_DIR}/deploy/scripts/merge-runtime-env.mjs" \
+  NODE_BIN="${NODE_BIN:-/opt/oweline/node/bin/node}"
+  if [[ ! -x "${NODE_BIN}" ]]; then
+    NODE_BIN="$(command -v node || true)"
+  fi
+  [[ -n "${NODE_BIN}" && -x "${NODE_BIN}" ]] || { echo "node is required for the runtime secret overlay" >&2; exit 1; }
+  "${NODE_BIN}" "${RELEASE_DIR}/deploy/scripts/merge-runtime-env.mjs" \
     "${RELEASE_DIR}/deploy/runtime-overlay.json" "/etc/oweline/web.env"
   rm -f "${RELEASE_DIR}/deploy/runtime-overlay.json"
 fi
