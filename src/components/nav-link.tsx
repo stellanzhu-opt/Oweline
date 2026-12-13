@@ -4,19 +4,20 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-/** Sidebar nav item with active-route highlight (indigo glow + left indicator). */
 export function NavLink({
   href, icon, children,
 }: {
   href: string; icon?: React.ReactNode; children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const active = href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+  const exact = href === "/dashboard" || href === "/dashboard/settings";
+  const active = pathname === href || (!exact && pathname.startsWith(`${href}/`));
   return (
     <Link
       href={href}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+        "relative flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors lg:min-h-0",
         active
           ? "bg-sidebar-active text-sidebar-primary-foreground"
           : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground"

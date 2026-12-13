@@ -11,8 +11,8 @@ import { publicCheckoutEnabled } from "@/lib/ops-switches";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Simple pricing for approval-first Stripe recovery. Start with a 14-day full-access trial and choose a plan when your volume grows.",
-  alternates: { canonical: "/pricing", languages: { en: "/pricing", "zh-CN": "/pricing" } },
+  description: "Compare Oweline plans by invoice volume and receivables workflows. Start with a 14-day Growth-level trial.",
+  alternates: { canonical: "/pricing" },
 };
 
 export default async function PricingPage() {
@@ -33,9 +33,12 @@ export default async function PricingPage() {
             </div>
             {reviewMode && (
               <div className="mx-auto mt-6 max-w-2xl rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm">
-                {lang === "zh"
-                  ? "订阅将在 Creem 审核通过后开放。现在可以先开始 14 天免费试用，无需信用卡。"
-                  : "Subscriptions open after Creem review. You can start the 14-day trial now — no card required."}
+                <p>{lang === "zh"
+                  ? "自助订阅暂未开放。你可以先开始 14 天免费试用，无需信用卡。"
+                  : "Self-serve checkout is currently closed. You can start a 14-day trial without a card."}</p>
+                <a href="mailto:support@oweline.com" className="mt-2 inline-block font-medium text-primary underline">
+                  {lang === "zh" ? "联系团队了解订阅" : "Contact us about subscriptions"}
+                </a>
               </div>
             )}
             <PricingCalculator lang={lang} />

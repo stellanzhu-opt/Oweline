@@ -8,8 +8,9 @@ import { docs } from "@/content/library";
 import { getLang } from "@/i18n";
 
 export const metadata: Metadata = {
-  title: "Documentation",
-  description: "Learn how Oweline connects to Stripe, classifies failures, configures dunning rules and sends approval-first recovery follow-ups.",
+  title: "Stripe Receivables Workflow Documentation",
+  description: "Learn how to connect Stripe read-only, review receivables events and configure invoice follow-up and approval workflows.",
+  alternates: { canonical: "/docs" },
 };
 
 const GROUP_ICONS = [Zap, CreditCard, BookOpen, FileText, Mail, ShieldCheck];
@@ -18,7 +19,7 @@ export default async function DocsPage() {
   const lang = await getLang();
   const groups = docs[lang];
   const heading = lang === "zh" ? "Oweline 使用文档" : "Oweline documentation";
-  const description = lang === "zh" ? "从连接 Stripe 到审批发送，快速找到每个工作流的准确说明。" : "From connecting Stripe to approving a send, find an accurate explanation of every workflow.";
+  const description = lang === "zh" ? "查找 Stripe 只读连接、发票跟进、审批和账户权限的操作说明。" : "Find setup and operating instructions for read-only Stripe access, invoice follow-up, approvals and account permissions.";
   return (
     <div className="min-h-screen bg-background">
       <SiteNav lang={lang} />

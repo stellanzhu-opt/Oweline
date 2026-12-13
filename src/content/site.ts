@@ -16,8 +16,8 @@ export const SITE_COPY = {
       theme: "Toggle light and dark theme",
     },
     footer: {
-      tagline: "Recover failed payments without chasing customers.",
-      access: "Read-only Stripe access · Approval-first automation",
+      tagline: "Stripe-native receivables exception management.",
+      access: "Read-only Stripe access · Human review for customer follow-ups",
       product: "Product",
       resources: "Resources",
       company: "Company",
@@ -59,7 +59,7 @@ export const SITE_COPY = {
       theme: "切换明暗主题",
     },
     footer: {
-      tagline: "无需反复催问客户，也能追回失败付款。",
+      tagline: "Stripe 原生应收账款异常处理平台。",
       access: "Stripe 只读授权 · 默认人工审批",
       product: "产品",
       resources: "资源",

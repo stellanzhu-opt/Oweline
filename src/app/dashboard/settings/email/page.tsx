@@ -44,7 +44,7 @@ import {
   isMailboxTestable,
   mailboxValidationOrigin,
 } from "@/lib/email/mailbox-readiness";
-import { mailboxProviderApproval, merchantMailApproval, policyReviewFresh, providerAllowsReceivables } from "@/lib/email/provider-policy";
+import { mailboxProviderApproval, merchantMailApproval, policyReviewFresh, providerAllowsReceivables, supportsReceivablesPurpose } from "@/lib/email/provider-policy";
 import { isGmailSendConfigured } from "@/lib/email/gmail-service";
 import { isGraphSendConfigured } from "@/lib/email/graph-service";
 import { SMTP_PRESETS } from "@/lib/email/smtp";
@@ -227,6 +227,7 @@ export default async function EmailSettingsPage({
   const receivablesApproved = resolved.ok && await providerAllowsReceivables(
     resolved.identity.providerAccountId, resolved.identity.provider, resolved.identity.transportKind,
   );
+  const receivablesUnavailable = resolved.ok && !supportsReceivablesPurpose(resolved.identity.provider);
   const gmailConfigured = isGmailSendConfigured();
   const gmailPolicy = await mailboxProviderApproval("google");
   const graphConfigured = isGraphSendConfigured();
@@ -343,7 +344,9 @@ export default async function EmailSettingsPage({
               lang === "zh" ? "商业应收提醒许可" : "Receivables approval",
               receivablesApproved
                 ? (lang === "zh" ? "用途凭证有效" : "Purpose evidence valid")
-                : (lang === "zh" ? "缺少有效用途凭证" : "Valid purpose evidence required"),
+                : receivablesUnavailable
+                  ? (lang === "zh" ? "此通道不提供客户应收提醒。仍可复制草稿。" : "This channel cannot send receivables reminders. Drafts can still be copied.")
+                  : (lang === "zh" ? "缺少有效用途凭证" : "Valid purpose evidence required"),
             ],
             [lang === "zh" ? "套餐资格" : "Plan eligibility", tier.customSendingDomain ? tier.label : "Starter · platform only"],
           ].map(([label, value]) => (

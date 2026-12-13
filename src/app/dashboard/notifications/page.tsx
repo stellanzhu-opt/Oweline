@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, getReadyDb } from "@/db";
 import { orgs, receivableAlerts } from "@/db/schema";
 import { getLang } from "@/i18n";
@@ -15,15 +15,18 @@ const categories = {
   payment: ["Payment exceptions", "付款异常"], operations: ["Operational health", "运营健康"],
 };
 
-export default async function NotificationsPage() {
+export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ category?: string }> }) {
   await getReadyDb();
   const { user } = await requireLegalAcceptance();
   const zh = await getLang() === "zh";
   const l = (en: string, cn: string) => zh ? cn : en;
+  const requested = (await searchParams).category;
+  const category = Object.keys(categories).find((key) => key === requested);
   const [org] = await db.select().from(orgs).where(eq(orgs.ownerUserId, user.id)).limit(1);
   if (!org) return null;
   const [alerts, access, { tier }] = await Promise.all([
-    db.select().from(receivableAlerts).where(eq(receivableAlerts.orgId, org.id)).orderBy(desc(receivableAlerts.createdAt)).limit(100),
+    db.select().from(receivableAlerts).where(and(eq(receivableAlerts.orgId, org.id),
+      category ? eq(receivableAlerts.category, category) : undefined)).orderBy(desc(receivableAlerts.createdAt)).limit(100),
     checkOrgAccess(org.id, "notify"), getOrgTier(org.id),
   ]);
   const preferences = org.receivableAlertPreferences as {
@@ -37,13 +40,24 @@ export default async function NotificationsPage() {
   } catch {
     dateFormat = new Intl.DateTimeFormat(locale, { ...dateStyle, timeZone: "UTC" });
   }
-  return <main className="space-y-6">
+  return <div className="space-y-6">
     <header className="space-y-2">
       <h1 className="text-2xl font-semibold">{l("Internal notifications", "内部提醒")}</h1>
       <Link className="underline" href="/dashboard/notifications/weekly">{l("Weekly health report preview", "每周健康报告预览")}</Link>
+      {access.allowed && <a className="ml-4 underline" href="#alert-preferences">{l("Alert preferences", "提醒偏好")}</a>}
     </header>
+    <nav aria-label={l("Alert categories", "提醒类别")} className="flex flex-wrap gap-1 border-b pb-2">
+      {[["", ["All", "全部"]], ...Object.entries(categories)].map(([key, labels]) => {
+        const active = key === (category ?? "");
+        return <Link key={String(key)} aria-current={active ? "page" : undefined}
+          href={key ? `/dashboard/notifications?category=${key}` : "/dashboard/notifications"}
+          className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium ${active ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
+          {labels[zh ? 1 : 0]}
+        </Link>;
+      })}
+    </nav>
     <section aria-label={l("Recent alerts", "最近提醒")} className="space-y-3">
-      {!alerts.length && <p>{l("No internal alerts yet.", "暂无内部提醒。")}</p>}
+      {!alerts.length && <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">{l("No alerts in this view.", "此视图暂无提醒。")}</p>}
       {alerts.map((alert) => <article key={alert.id} className="rounded-lg border p-4">
         <h2 className="font-semibold">{alert.title}</h2>
         <p className="text-sm">{alert.body}</p>
@@ -61,7 +75,7 @@ export default async function NotificationsPage() {
         </div>
       </article>)}
     </section>
-    {access.allowed && <form action={saveAlertPreferences} className="space-y-4 rounded-lg border p-4">
+    {access.allowed && <form id="alert-preferences" action={saveAlertPreferences} className="space-y-4 rounded-lg border bg-card p-4">
       <h2 className="text-xl font-semibold">{l("Alert preferences", "提醒偏好")}</h2>
       <p className="text-sm">{l("All enabled categories appear in the app. External delivery also requires a configured channel.", "已启用的类别会显示在应用内。外部投递还需配置对应通道。")}</p>
       {Object.entries(categories).map(([category, labels]) => <fieldset key={category} className="flex flex-wrap items-center gap-4">
@@ -77,5 +91,5 @@ export default async function NotificationsPage() {
       </label>
       <button className="rounded border px-3 py-2">{l("Save alert preferences", "保存提醒偏好")}</button>
     </form>}
-  </main>;
+  </div>;
 }

@@ -15,7 +15,8 @@ export function VisitTracker() {
 
   useEffect(() => {
     if (!pathname) return;
-    if (pathname.startsWith("/admin") || pathname.startsWith("/api")) return;
+    if (/^\/(?:admin|api|dashboard|login|forgot-password|reset-password)(?:\/|$)/.test(pathname)) return;
+    if (pathname.startsWith("/signup/") || (pathname.startsWith("/audit/report/") && pathname !== "/audit/report/demo")) return;
 
     let visitorId = localStorage.getItem(VISITOR_KEY);
     if (!visitorId) {

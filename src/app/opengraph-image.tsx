@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-export const alt = "Oweline — Recover failed payments without chasing customers";
+export const alt = "Oweline — Stripe-native receivables exception management";
 
 export default function OpengraphImage() {
   return new ImageResponse(
@@ -13,7 +13,7 @@ export default function OpengraphImage() {
           <div style={{ fontSize: 36, fontWeight: 700 }}>Oweline</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-          <div style={{ fontSize: 72, fontWeight: 700, lineHeight: 1.05, letterSpacing: "-3px", color: "#111827" }}>Recover failed payments without chasing customers.</div>
+          <div style={{ fontSize: 72, fontWeight: 700, lineHeight: 1.05, letterSpacing: "-3px", color: "#111827" }}>A clear next step for every failed or overdue invoice.</div>
           <div style={{ fontSize: 30, color: "#57534e", maxWidth: 900 }}>Classify declines · Approval-first cadence · Attribution you can defend</div>
         </div>
         <div style={{ display: "flex", gap: 12 }}>

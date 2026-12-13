@@ -9,6 +9,7 @@ import { TurnstileWidget } from "@/components/turnstile-widget";
 import { isTurnstileWidgetEnabled } from "@/lib/security/turnstile";
 
 export const dynamic = "force-dynamic";
+export const metadata = { robots: { index: false, follow: false } };
 
 export default async function ForgotPasswordPage({ searchParams }: { searchParams: Promise<{ sent?: string; error?: string }> }) {
   const sp = await searchParams;

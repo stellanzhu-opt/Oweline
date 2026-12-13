@@ -286,7 +286,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       )}
       {!checkoutAllowed && !adminPlanProtected && (
         <div className="rounded-lg border border-primary/25 bg-primary/5 p-4 text-sm">
-          {t("bl.checkoutReviewNotice")}
+          <p>{t("bl.checkoutReviewNotice")}</p>
+          <a className="mt-2 inline-flex min-h-11 items-center font-medium text-primary underline" href="mailto:support@oweline.com">
+            {lang === "zh" ? "联系团队了解订阅" : "Contact us about subscriptions"}
+          </a>
         </div>
       )}
       {sp.success === "1" && (

@@ -25,7 +25,8 @@ export function FilterTabs({
   return (
     <div className="flex flex-wrap gap-2" role="tablist">
       {items.map((f) => {
-        const href = f.value ? `${basePath}?${param}=${encodeURIComponent(f.value)}` : basePath;
+        const separator = basePath.includes("?") ? "&" : "?";
+        const href = f.value ? `${basePath}${separator}${param}=${encodeURIComponent(f.value)}` : basePath;
         const active = f.value === activeValue;
         return (
           <Link

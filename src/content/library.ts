@@ -22,9 +22,10 @@ export const playbooks: Record<Lang, Playbook[]> = {
       { heading: "Protect the relationship", paragraphs: ["A hard decline can indicate a bank-side block. Repeated attempts create friction and may look fraudulent. Ask for a new method and document the interaction."] },
       { heading: "Approval threshold", paragraphs: ["Keep hard-decline messaging under manual approval until the team has a consistent playbook and evidence that the copy is effective."] },
     ] },
-    { slug: "attribution-stripe-vs-follow-up", category: "Stripe", title: "Stripe retries vs. your follow-up", summary: "A defensible attribution model for recovery ROI.", minutes: 8, date: "2026-09-28", sections: [
-      { heading: "Three states, not two", paragraphs: ["A payment may resolve by Stripe retry, by a customer action after follow-up, or by manual resolution. Keep the evidence timestamp and label the first proven cause."] },
-      { heading: "Do not claim a send as revenue", paragraphs: ["An email leaving the outbox is not a recovery. Attribution should update when the invoice becomes paid, not when the message is sent."] },
+    { slug: "attribution-stripe-vs-follow-up", category: "Stripe", title: "Read Stripe payments alongside follow-up evidence", summary: "Tell native Stripe records, observed follow-ups and verified external payments apart.", minutes: 5, date: "2026-09-28", sections: [
+      { heading: "Record the payment first", paragraphs: ["Use itemized payment records, with a timestamp, invoice reference, amount and currency. A partial payment can settle some of an invoice while leaving a balance open."] },
+      { heading: "Identify the source and the observed actions", paragraphs: ["Stripe can retry eligible payments automatically. Keep verified external payments separate. If the team contacted the customer before payment, record that observation and the evidence. The sequence alone does not prove what caused payment."] },
+      { heading: "Review what is incomplete", paragraphs: ["When evidence is missing, keep the outcome unattributed. The older 14-day grouping records the presence or absence of an observed follow-up. Use the itemized ledger where available."] },
     ] },
     { slug: "b2b-collection-email-red-lines", category: "Compliance", title: "Five red lines for B2B collection email", summary: "Keep urgency high and legal risk low.", minutes: 6, date: "2026-09-21", sections: [
       { heading: "Clarity beats pressure", paragraphs: ["State the invoice, amount, due date and requested action. Avoid threats, invented deadlines and public exposure."] },
@@ -49,9 +50,10 @@ export const playbooks: Record<Lang, Playbook[]> = {
       { heading: "保护客户关系", paragraphs: ["硬拒付可能是银行侧拦截。重复尝试会增加摩擦，还可能被视为欺诈。应请求新支付方式并记录沟通过程。"] },
       { heading: "审批阈值", paragraphs: ["在团队形成一致剧本并证明文案有效之前，硬拒付消息应继续保持人工审批。"] },
     ] },
-    { slug: "attribution-stripe-vs-follow-up", category: "Stripe", title: "Stripe 自动重试与人工跟进如何正确归因", summary: "建立可解释的回款 ROI 归因模型。", minutes: 8, date: "2026-09-28", sections: [
-      { heading: "三种状态，而不是两种", paragraphs: ["付款可能由 Stripe 重试、客户在跟进后的主动操作，或人工处理解决。保留证据时间，并标记第一个可证明的原因。"] },
-      { heading: "不要把发送当作收入", paragraphs: ["邮件离开发件箱不等于回款。归因应在发票变为已付时更新，而不是在消息发送时更新。"] },
+    { slug: "attribution-stripe-vs-follow-up", category: "Stripe", title: "结合跟进证据解读 Stripe 付款", summary: "分辨 Stripe 付款、观察到的跟进和已核实的外部付款。", minutes: 5, date: "2026-09-28", sections: [
+      { heading: "先记录实际付款", paragraphs: ["逐笔核对时间、发票参考号、金额和币种。部分付款只结清部分金额，发票可能还有剩余余额。"] },
+      { heading: "区分付款来源和观察到的操作", paragraphs: ["Stripe 可以自动重试符合条件的付款。将已核实的外部付款单独记录。如果团队曾在付款前联系客户，请保留观察和证据。时间次序本身不能说明付款原因。"] },
+      { heading: "明确证据缺口", paragraphs: ["证据缺失时保留未归因状态。旧的 14 天分组只记录是否观察到跟进。可用时优先使用逐笔台账。"] },
     ] },
     { slug: "b2b-collection-email-red-lines", category: "合规", title: "B2B 催收邮件的五条红线", summary: "保持紧迫感，同时控制法律与关系风险。", minutes: 6, date: "2026-09-21", sections: [
       { heading: "清晰胜于施压", paragraphs: ["写清发票、金额、到期日和需要客户执行的动作。避免威胁、虚构截止日期和公开曝光。"] },
@@ -97,7 +99,7 @@ export const INTERGRATIONS_COPY = {
   en: {
     badge: "Integrations",
     title: "Connect Oweline to your finance stack",
-    description: "Stripe is the source of truth. Email and Telegram move the work. Every additional integration is labeled with its real availability.",
+    description: "Sync Stripe read-only. Configure internal notifications separately from customer email.",
     cta: "Connect Stripe",
     docs: "Read the docs",
     statusLive: "Available",
@@ -105,10 +107,12 @@ export const INTERGRATIONS_COPY = {
     statusRoadmap: "Roadmap",
     cards: [
       { name: "Stripe", description: "Invoices, customers, payment failures, Connect OAuth and signed webhooks.", status: "Available" },
-      { name: "Resend", description: "Managed transactional email with verified domains, Reply-To and unsubscribe links. Production merchant sending remains subject to provider policy approval.", status: "Available" },
-      { name: "Telegram", description: "Internal alerts for high-value failures and approval activity.", status: "Available" },
+      { name: "Resend", description: "Supports authentication email. Customer receivables reminders through Resend are unavailable.", status: "Authentication email" },
+      { name: "Telegram", description: "Internal alerts for eligible workspaces with a configured bot and chat.", status: "Configuration required" },
       { name: "WhatsApp Business", description: "Customer-facing recovery messages through approved templates.", status: "Roadmap" },
-      { name: "Slack", description: "Approval digest and recovery alerts for finance channels on Growth and above.", status: "Available" },
+      { name: "Slack", description: "Internal alerts for eligible plans with a configured Slack webhook.", status: "Configuration required" },
+      { name: "Gmail / Microsoft 365", description: "Eligible workspaces can connect a sending mailbox. Production use depends on verified identity and channel policy.", status: "Approval required" },
+      { name: "SMTP / BYO ESP", description: "Supported transports depend on the workspace's tier, provider and approved sending purpose.", status: "Limited access" },
       { name: "API", description: "Programmatic access for custom reporting and workflow integration.", status: "Roadmap" },
     ],
     securityTitle: "What every ingestion path must preserve",
@@ -119,7 +123,7 @@ export const INTERGRATIONS_COPY = {
   zh: {
     badge: "集成",
     title: "把 Oweline 接入你的财务工具栈",
-    description: "Stripe 是数据源，邮件与 Telegram 负责推进工作。每一个新增集成都如实标注当前可用状态。",
+    description: "只读同步 Stripe。内部通知与客户邮件分别配置。",
     cta: "连接 Stripe",
     docs: "阅读文档",
     statusLive: "可用",
@@ -127,10 +131,12 @@ export const INTERGRATIONS_COPY = {
     statusRoadmap: "路线图",
     cards: [
       { name: "Stripe", description: "发票、客户、失败付款、Connect OAuth 与签名 Webhook。", status: "可用" },
-      { name: "Resend", description: "通过已验证域名发送托管事务邮件，支持 Reply-To 与退订链接；生产商户发送仍受供应商政策审核门禁约束。", status: "可用" },
-      { name: "Telegram", description: "大额失败与审批活动的内部提醒。", status: "可用" },
+      { name: "Resend", description: "支持认证邮件。通过 Resend 发送客户应收提醒暂未开放。", status: "认证邮件" },
+      { name: "Telegram", description: "符合条件的工作区配置机器人和会话后可接收内部提醒。", status: "须配置" },
       { name: "WhatsApp Business", description: "通过已审核模板向客户发送回款消息。", status: "路线图" },
-      { name: "Slack", description: "面向 Growth 及以上套餐财务频道的审批摘要与回款提醒。", status: "可用" },
+      { name: "Slack", description: "符合条件的套餐配置 Slack Webhook 后可接收内部提醒。", status: "须配置" },
+      { name: "Gmail / Microsoft 365", description: "符合条件的工作区可连接发信邮箱。真实发送需验证发件身份并满足通道政策。", status: "须审批" },
+      { name: "SMTP / BYO ESP", description: "可用传输方式取决于套餐、供应商和已经获批的发送用途。", status: "有限开放" },
       { name: "API", description: "用于自定义报表与工作流集成的程序化访问。", status: "路线图" },
     ],
     securityTitle: "每条数据入口都必须满足",

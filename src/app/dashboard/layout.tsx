@@ -1,4 +1,4 @@
-import { LayoutDashboard, FileText, CheckSquare, SlidersHorizontal, Settings, CreditCard, Mail, Bell, LogOut, BookOpen, BarChart3, UserRound, ShieldCheck } from "lucide-react";
+import { LayoutDashboard, FileText, CheckSquare, SlidersHorizontal, Settings, CreditCard, Mail, Bell, LogOut, BookOpen, BarChart3, Plug } from "lucide-react";
 import { BrandMark } from "@/components/brand-logo";
 import Link from "next/link";
 import { signOutAction } from "@/app/actions";
@@ -10,13 +10,15 @@ import { getUserTier, trialDaysLeft } from "@/lib/plans/plan";
 import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { NavLink } from "@/components/nav-link";
+import { DashboardMenu } from "@/components/dashboard-menu";
 import { getLang, createT, type DictKey } from "@/i18n";
 import { requireLegalAcceptance } from "@/lib/security/authz";
 import { hasActiveConnection } from "@/lib/stripe/account";
 import { workbenchEnabled } from "@/lib/receivables/rollout";
 
+export const metadata = { robots: { index: false, follow: false } };
+
 const NAV_WORKSPACE: [string, DictKey, React.ReactNode][] = [
-  ["/dashboard", "nav.overview", <LayoutDashboard key="i" />],
   ["/dashboard/invoices", "nav.invoices", <FileText key="i" />],
   ["/dashboard/approvals", "nav.approvals", <CheckSquare key="i" />],
   ["/dashboard/rules", "nav.rules", <SlidersHorizontal key="i" />],
@@ -25,8 +27,8 @@ const NAV_WORKSPACE: [string, DictKey, React.ReactNode][] = [
 ];
 
 const NAV_ACCOUNT: [string, DictKey, React.ReactNode][] = [
-  ["/dashboard/settings/profile", "nav.profile", <UserRound key="i" />],
-  ["/dashboard/settings/security", "nav.security", <ShieldCheck key="i" />],
+  ["/dashboard/settings/connections", "nav.connections", <Plug key="i" />],
+  ["/dashboard/settings/email", "nav.emailSending", <Mail key="i" />],
   ["/dashboard/billing", "nav.billing", <CreditCard key="i" />],
   ["/dashboard/settings", "nav.settings", <Settings key="i" />],
 ];
@@ -39,7 +41,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const lang = await getLang();
   const t = createT(lang);
 
-  const [org] = await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.ownerUserId, session.user!.id!)).limit(1);
+  const [org] = await db.select({ id: orgs.id, name: orgs.name }).from(orgs).where(eq(orgs.ownerUserId, session.user!.id!)).limit(1);
   const showWorkbench = org != null && workbenchEnabled(org.id);
   const [planRow] = org
     ? await db.select({ plan: plansBilling.plan, status: plansBilling.status, trialEndsAt: plansBilling.trialEndsAt }).from(plansBilling).where(eq(plansBilling.userId, session.user!.id!)).limit(1)
@@ -53,14 +55,40 @@ export default async function DashboardLayout({ children }: { children: React.Re
         .select({
           status: stripeConnections.status,
           stripeAccountId: stripeConnections.stripeAccountId,
+          lastSyncAt: stripeConnections.lastSyncAt,
         })
         .from(stripeConnections)
         .where(eq(stripeConnections.orgId, org.id))
     : [];
   const hasActiveConn = hasActiveConnection(conns);
-  const statusLabel = lang === "zh"
-    ? hasActiveConn ? "Stripe 已连接" : mode === "mock" ? "演示模式" : "Stripe 未连接"
-    : hasActiveConn ? "Stripe connected" : mode === "mock" ? "Demo mode" : "Stripe not connected";
+  const zh = lang === "zh";
+  const statusLabel = hasActiveConn ? (zh ? "Stripe 已连接" : "Stripe connected") : (zh ? "Stripe 未连接" : "Stripe not connected");
+  const lastSync = conns.reduce<Date | null>((latest, connection) =>
+    connection.status === "active" && connection.stripeAccountId && connection.lastSyncAt && (!latest || connection.lastSyncAt > latest)
+      ? connection.lastSyncAt : latest, null);
+  const connectionStatus = (
+    <div className="min-w-0">
+      <Link href="/dashboard/settings/connections" className="inline-flex items-center gap-2 text-xs font-medium hover:underline">
+        <span aria-hidden="true" className={`size-1.5 rounded-full ${hasActiveConn ? "bg-success" : "bg-warning"}`} />
+        {statusLabel}
+      </Link>
+      {lastSync && <p className="mt-1 text-xs opacity-80">{zh ? "最近一次完整同步" : "Latest completed sync"} <time dateTime={lastSync.toISOString()}>
+        {new Intl.DateTimeFormat(zh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(lastSync)} UTC
+      </time></p>}
+    </div>
+  );
+  const workspaceLinks = <>
+    <NavLink href={showWorkbench ? "/dashboard/receivables" : "/dashboard"} icon={<LayoutDashboard />}>
+      {showWorkbench ? (zh ? "应收工作台" : "Receivables") : t("nav.overview")}
+    </NavLink>
+    {NAV_WORKSPACE.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}
+    {showWorkbench && <NavLink href="/dashboard/overview" icon={<BarChart3 />}>{t("ov.title")}</NavLink>}
+  </>;
+  const accountLinks = <>
+    {NAV_ACCOUNT.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}
+    <NavLink href="/docs" icon={<BookOpen />}>{zh ? "使用指南" : "Help & docs"}</NavLink>
+    {current.user.role === "admin" && <NavLink href="/admin" icon={<BarChart3 />}>{zh ? "数据面板" : "Analytics"}</NavLink>}
+  </>;
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -69,44 +97,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <BrandMark className="size-9 shadow-lg shadow-primary/20" />
           <div className="min-w-0">
             <p className="truncate text-sm font-bold tracking-tight text-white">{t("brand.name")}</p>
-            <p className="text-[10px] text-sidebar-muted">{lang === "zh" ? "回款工作区" : "Recovery workspace"}</p>
+            <p className="truncate text-xs text-sidebar-muted">{org?.name}</p>
           </div>
-          <span className={`ml-auto rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-            mode === "live"
-              ? "border-success/25 bg-success/10 text-success"
-              : "border-sidebar-border bg-white/5 text-sidebar-muted"
-          }`}>{mode}</span>
+          {mode === "mock" && <span className="ml-auto rounded border border-sidebar-border px-2 py-0.5 text-xs">{zh ? "模拟模式" : "Mock mode"}</span>}
         </div>
 
-        {/* System status line */}
-        <div className="flex items-center gap-2 border-b border-sidebar-border px-5 py-2.5">
-          <span className={`size-1.5 shrink-0 rounded-full ${hasActiveConn ? "bg-success" : "bg-warning"}`} />
-          <span className="text-[11px] text-sidebar-muted">{statusLabel}</span>
-          <Link href="/dashboard/settings/connections" className="ml-auto text-[10px] font-medium text-sidebar-muted underline-offset-2 hover:text-sidebar-foreground hover:underline">
-            {lang === "zh" ? "管理" : "Manage"}
-          </Link>
-        </div>
+        <div className="border-b border-sidebar-border px-5 py-3">{connectionStatus}</div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label={t("brand.name")}>
           <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-muted">{lang === "zh" ? "工作区" : "Workspace"}</p>
-          {showWorkbench && <NavLink href="/dashboard/receivables" icon={<LayoutDashboard />}>{lang === "zh" ? "应收工作台" : "Receivables"}</NavLink>}
-          {NAV_WORKSPACE.map(([href, key, icon]) => <NavLink key={href} href={showWorkbench && href === "/dashboard" ? "/dashboard/overview" : href} icon={icon}>{t(key)}</NavLink>)}
+          {workspaceLinks}
           <p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-muted">{lang === "zh" ? "账户" : "Account"}</p>
-          {NAV_ACCOUNT.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}
-          <p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-muted">{lang === "zh" ? "帮助" : "Help"}</p>
-          <Link href="/docs" className="relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
-            <span className="[&_svg]:size-4"><BookOpen /></span>
-            {lang === "zh" ? "使用指南" : "How it works"}
-          </Link>
-          {current.user.role === "admin" && (
-            <>
-              <p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-muted">{lang === "zh" ? "运营" : "Operations"}</p>
-              <Link href="/admin" className="relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
-                <span className="[&_svg]:size-4"><BarChart3 /></span>
-                {lang === "zh" ? "数据面板" : "Analytics"}
-              </Link>
-            </>
-          )}
+          {accountLinks}
         </nav>
         <div className="border-t border-sidebar-border p-4">
           <div className="flex items-center gap-2"><LanguageToggle current={lang} variant="sidebar" className="flex-1 [&>button]:w-full [&>button]:justify-center" /><ThemeToggle variant="sidebar" label={lang === "zh" ? "切换明暗主题" : "Toggle light and dark theme"} /></div>
@@ -122,28 +124,24 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 px-5 py-6 md:px-8 md:py-8">
-        <div className="mb-6 flex items-center justify-between gap-3 lg:hidden">
-          <Link href="/dashboard" className="flex items-center gap-2 text-lg font-bold"><BrandMark className="size-8" />{t("brand.name")}</Link>
-          <div className="flex items-center gap-2"><LanguageToggle current={lang} /><ThemeToggle /></div>
-        </div>
-        <div className="mb-6 flex flex-col gap-2 lg:hidden">
-          <div className="flex gap-1 overflow-x-auto pb-1">
-            {showWorkbench && <NavLink href="/dashboard/receivables" icon={<LayoutDashboard />}>{lang === "zh" ? "应收工作台" : "Receivables"}</NavLink>}
-            {NAV_WORKSPACE.map(([href, key, icon]) => <NavLink key={href} href={showWorkbench && href === "/dashboard" ? "/dashboard/overview" : href} icon={icon}>{t(key)}</NavLink>)}
-          </div>
-          <div className="flex gap-1 overflow-x-auto pb-1">
-            {NAV_ACCOUNT.map(([href, key, icon]) => <NavLink key={href} href={href} icon={icon}>{t(key)}</NavLink>)}
-            <Link href="/docs" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-              <BookOpen className="size-4" />{lang === "zh" ? "使用指南" : "How it works"}
+      <main className="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-8">
+        <header className="mb-6 border-b pb-4 lg:hidden">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <Link href="/dashboard" className="flex min-h-11 min-w-0 items-center gap-2 font-semibold">
+              <BrandMark className="size-8 shrink-0" /><span className="truncate">{org?.name ?? t("brand.name")}</span>
             </Link>
-            {current.user.role === "admin" && (
-              <Link href="/admin" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                <BarChart3 className="size-4" />{lang === "zh" ? "数据面板" : "Analytics"}
-              </Link>
-            )}
+            <DashboardMenu label={zh ? "菜单" : "Menu"}>
+              {workspaceLinks}
+              <div className="my-1 border-t border-sidebar-border" />
+              {accountLinks}
+              <div className="flex items-center gap-2 p-2"><LanguageToggle current={lang} variant="sidebar" /><ThemeToggle variant="sidebar" /></div>
+              <form action={signOutAction}>
+                <button className="flex min-h-11 items-center gap-2 px-3 text-sm">{t("common.signOut")}<LogOut className="size-4" /></button>
+              </form>
+            </DashboardMenu>
           </div>
-        </div>
+          {connectionStatus}
+        </header>
 
         {tier.id === "trial" && daysLeft !== null && (
           <div className={`mb-6 rounded-xl border px-4 py-3 text-sm font-medium ${

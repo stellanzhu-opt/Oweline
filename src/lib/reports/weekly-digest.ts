@@ -1,6 +1,6 @@
-import { and, count, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { db } from "@/db";
-import { customers, dunningEvents, dunningRules, invoices, orgs, paymentFailures, stripeConnections, users } from "@/db/schema";
+import { dunningEvents, dunningRules, invoices, orgs, paymentFailures, stripeConnections, users } from "@/db/schema";
 import { sendSystemEmail } from "@/lib/email/system-mail";
 import { notifyOrg } from "@/lib/notify/dispatch";
 import { escapeHtml } from "@/lib/email/templates";
@@ -25,13 +25,9 @@ export interface WeeklyDigest {
   periodEnd: Date;
   overdueTotalCents: number;
   aging: AgingBuckets;
-  recoveredTotalCents: number;
-  recoveredStripeAutoCents: number;
-  recoveredOurFlowCents: number;
   newFailures: number;
   resolvedFailures: number;
   pendingApprovals: number;
-  topCustomers: { name: string; amountCents: number }[];
   paymentEvidence?: RecoverySummary | null;
   health?: Awaited<ReturnType<typeof buildReceivablesHealth>>;
 }
@@ -60,21 +56,18 @@ export function bucketAging(
 export function formatDigestSummary(digest: WeeklyDigest, money: (cents: number) => string): string {
   const evidence = digest.paymentEvidence;
   const bucket = evidence?.currencies.find((row) => row.currency === (digest.currency ?? "usd"));
-  const legacy = [
-    `Paid this week: ${money(digest.recoveredTotalCents)} (Legacy follow-up window)`,
-    `Oweline follow-up observed within 14 days before payment: ${money(digest.recoveredOurFlowCents)}`,
-    `No Oweline follow-up observed in that window: ${money(digest.recoveredStripeAutoCents)}`,
-  ];
   return [
-    ...(evidence?.basis === "ledger" ? [
+    ...(evidence ? [
       `Payment ledger · ${evidence.from.slice(0, 10)} to ${evidence.to.slice(0, 10)} UTC (end exclusive)`,
+      ...(evidence.ruleVersions.length ? [`Attribution rule versions: ${evidence.ruleVersions.join(", ")}`] : []),
+      ...(evidence.basis === "ledger" ? [] : ["Ledger coverage incomplete or unreconciled · observed amounts only."]),
       `Stripe collected: ${money(bucket?.stripe ?? 0)} · confirmed external payments: ${money(bucket?.external ?? 0)}`,
       `Oweline follow-up observed: ${money(bucket?.oweline ?? 0)} · manual follow-up: ${money(bucket?.manual ?? 0)}`,
       `Refunds: ${money(bucket?.refunds ?? 0)} · credits: ${money(bucket?.credits ?? 0)} · excess: ${money(bucket?.overpaid ?? 0)}`,
-    ] : [...legacy, ...(evidence ? [
-      `Ledger coverage incomplete or unreconciled · observed Stripe: ${money(bucket?.stripe ?? 0)} · external: ${money(bucket?.external ?? 0)}`,
-      `Ledger difference: ${money(bucket?.gap ?? 0)} · unidentified source: ${money(bucket?.unknown ?? 0)}`,
-    ] : [])]),
+      ...(evidence.basis === "ledger" ? [] : [
+        `Invoice difference: ${money(bucket?.gap ?? 0)} · unidentified source this period: ${money(bucket?.unknown ?? 0)}`,
+      ]),
+    ] : ["Payment ledger reporting is unavailable for this workspace."]),
     `Outstanding overdue: ${money(digest.overdueTotalCents)} across 0-30 ${money(digest.aging.d0_30)}, 31-60 ${money(digest.aging.d31_60)}, 61+ ${money(digest.aging.d61plus)}`,
     `Pending approvals: ${digest.pendingApprovals} · new failures: ${digest.newFailures}`,
     ...(digest.health ? [
@@ -94,7 +87,7 @@ export async function buildWeeklyDigest(orgId: string, now = new Date(), currenc
 
   const overdueRows = connIds.length
     ? await db
-        .select({ dueDate: invoices.dueDate, amountRemaining: invoices.amountRemaining, amountDue: invoices.amountDue })
+        .select({ dueDate: invoices.dueDate, amountRemaining: invoices.amountRemaining })
         .from(invoices)
         .where(and(
           inArray(invoices.connectionId, connIds),
@@ -103,49 +96,7 @@ export async function buildWeeklyDigest(orgId: string, now = new Date(), currenc
           lte(invoices.dueDate, now),
         ))
     : [];
-  const overdue = bucketAging(
-    now,
-    overdueRows.map((row) => ({ dueDate: row.dueDate, amountRemaining: row.amountRemaining })),
-  );
-
-  const resolvedRows = connIds.length
-    ? await db
-        .selectDistinctOn([invoices.id], {
-          invoiceId: invoices.id,
-          resolution: paymentFailures.resolution,
-          amount: invoices.amountPaid,
-          customerName: customers.name,
-          customerEmail: customers.email,
-        })
-        .from(paymentFailures)
-        .innerJoin(invoices, eq(invoices.id, paymentFailures.invoiceId))
-        .innerJoin(customers, eq(customers.id, invoices.customerId))
-        .where(and(
-          inArray(invoices.connectionId, connIds),
-          eq(invoices.currency, currency),
-          gte(paymentFailures.resolvedAt, periodStart),
-          lte(paymentFailures.resolvedAt, now),
-          inArray(paymentFailures.resolution, ["stripe_auto", "our_flow"]),
-        ))
-        .orderBy(invoices.id, desc(paymentFailures.resolvedAt), desc(paymentFailures.id))
-    : [];
-
-  const recoveredStripeAuto = resolvedRows
-    .filter((row) => row.resolution === "stripe_auto")
-    .reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
-  const recoveredOurFlow = resolvedRows
-    .filter((row) => row.resolution === "our_flow")
-    .reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
-
-  const byCustomer = new Map<string, number>();
-  for (const row of resolvedRows) {
-    const label = row.customerName || row.customerEmail || "Customer";
-    byCustomer.set(label, (byCustomer.get(label) ?? 0) + Number(row.amount ?? 0));
-  }
-  const topCustomers = [...byCustomer.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([name, amountCents]) => ({ name, amountCents }));
+  const overdue = bucketAging(now, overdueRows);
 
   const failureRows = connIds.length
     ? await db
@@ -169,13 +120,9 @@ export async function buildWeeklyDigest(orgId: string, now = new Date(), currenc
     periodEnd: now,
     overdueTotalCents: overdue.totalCents,
     aging: overdue.aging,
-    recoveredTotalCents: recoveredStripeAuto + recoveredOurFlow,
-    recoveredStripeAutoCents: recoveredStripeAuto,
-    recoveredOurFlowCents: recoveredOurFlow,
     newFailures,
     resolvedFailures,
     pendingApprovals: pendingRows[0]?.total ?? 0,
-    topCustomers,
     paymentEvidence,
     health: await buildReceivablesHealth(orgId, now),
   };
@@ -184,13 +131,9 @@ export async function buildWeeklyDigest(orgId: string, now = new Date(), currenc
 export function renderWeeklyDigestEmail(digest: WeeklyDigest): { subject: string; html: string; text: string } {
   const money = (cents: number) => formatMoney(cents, digest.currency ?? "usd");
   const summary = formatDigestSummary(digest, money);
-  const top = digest.topCustomers.length
-    ? digest.topCustomers.map((c) => `<li>${escapeHtml(c.name)} — ${money(c.amountCents)}</li>`).join("")
-    : "<li>No payments recorded in the Legacy follow-up buckets this week.</li>";
   const html = [
     "<h2>Your weekly recovery digest</h2>",
     `<p>${escapeHtml(summary).replace(/\n/g, "<br/>")}</p>`,
-    ...(digest.paymentEvidence?.basis === "ledger" ? [] : ["<h3>Top recorded payments · Legacy</h3>", `<ul>${top}</ul>`]),
     `<p>${digest.resolvedFailures} failure(s) resolved this week.</p>`,
   ].join("");
   return { subject: "Oweline weekly recovery digest", html, text: summary };

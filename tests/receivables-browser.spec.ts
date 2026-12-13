@@ -1,10 +1,32 @@
 import { expect, test } from "@playwright/test";
 
+test("keeps the homepage and sample workspace usable across desktop and mobile widths", async ({ page }) => {
+  await page.goto("/");
+  for (const [width, height] of [[360, 800], [375, 812], [390, 844], [430, 932], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("A clear next step for every overdue Stripe invoice");
+    await expect(page.getByText("Sample Data", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await expect(page.getByRole("link", { name: "Start with read-only Stripe" })).toHaveAttribute("href", "/signup");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open menu" }).press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
+  await page.getByRole("link", { name: "Explore the product demo" }).first().click();
+  await expect(page).toHaveURL(/\/audit\/demo$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Receivables workbench demo");
+  await expect(page.getByText("Sample Data", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Juniper Systems/ }).click();
+  await page.getByRole("button", { name: "Verify sample transfer" }).click();
+  await expect(page.getByText(/invoice balance is still pending reconciliation/)).toBeVisible();
+});
+
 test("shows deterministic Copilot diagnosis and customer context without a model", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "One-click demo login" }).click();
-  await expect(page).toHaveURL(/\/dashboard/);
-  await page.goto("/dashboard/receivables");
+  await expect(page).toHaveURL(/\/dashboard\/receivables$/);
   await expect(page.getByRole("region", { name: "Copilot weekly overview" })).toBeVisible();
   await page.locator("tbody a").first().click();
   const diagnosis = page.getByRole("region", { name: "Copilot diagnosis" });
@@ -96,7 +118,7 @@ test("external evidence stays in reconciliation after verification", async ({ pa
   await record.getByLabel("Reason").fill("Duplicate bank statement");
   await record.getByRole("button", { name: "Confirm revocation" }).click();
   await expect(record.getByText(/Revoked/)).toBeVisible();
-  await expect(detail.getByText(/external_payment_revoked/)).toBeVisible();
+  await expect(detail.getByText(/External payment verification revoked/)).toBeVisible();
 });
 
 test("sample workbench works on a narrow viewport without an account", async ({ page }) => {
@@ -131,7 +153,20 @@ test("independent local dispute and payment promise remain visible through case 
   await expect(detail.getByText(/Customer invoice dispute pauses reminders/)).toHaveCount(0);
   await expect(detail.getByText(/Payment promise pauses reminders/)).toBeVisible();
   await expect(detail.getByRole("link", { name: "Open verified billing destination" })).toHaveCount(0);
-  await expect(detail.getByText(/customer_dispute_resolved/)).toBeVisible();
+  await expect(detail.getByText(/Customer dispute resolved/)).toBeVisible();
+});
+
+test("opens and dismisses mobile invoice details from a keyboard-accessible queue", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "One-click demo login" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/receivables$/);
+  const queue = page.getByRole("list", { name: "Receivables in this queue" });
+  await queue.getByRole("link").first().press("Enter");
+  await expect(page.getByRole("dialog", { name: "Invoice details" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Invoice details" })).toHaveCount(0);
+  await expect(queue).toBeVisible();
 });
 
 test("workbench supports filtering, review, safe payment fallback and scoped detail", async ({ page }) => {

@@ -45,10 +45,8 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
     { label: copy.features.recipients, values: [copy.values.threeRecipients, copy.values.tenRecipients, copy.values.twentyRecipients] },
     { label: copy.features.slack, values: [false, true, true] },
     { label: copy.features.reportExport, values: [false, true, true] },
-    { label: copy.features.onboarding, values: [false, true, true] },
-    { label: copy.features.review, values: [false, false, true] },
     { label: copy.features.approvals, values: [true, true, true] },
-    { label: copy.features.email, values: [true, true, true] },
+    { label: copy.features.email, values: [copy.values.approvalRequired, copy.values.approvalRequired, copy.values.approvalRequired] },
     { label: copy.features.csv, values: [true, true, true] },
     { label: copy.features.delegation, values: [true, true, true] },
   ], [copy]);
@@ -151,9 +149,7 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
               {showSavings && plan && (
                 <div className="mt-2 space-y-1 text-xs font-medium text-success">
                   <p>
-                    {cycle === "quarter"
-                      ? `${copy.saveOff.replace("{pct}", String(plan.pctOff))} · ${usd.format(plan.savedTotalCents / 100)}`
-                      : `${copy.saveOff.replace("{pct}", String(plan.pctOff))} · ${usd.format(plan.savedTotalCents / 100)}`}
+                    {copy.saveOff.replace("{pct}", String(plan.pctOff))} · {usd.format(plan.savedTotalCents / 100)}
                   </p>
                   {cycle === "year" && (
                     <>
@@ -170,9 +166,8 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
                 <p className="mt-3 text-xs text-muted-foreground">
                   {cycle === "month"
                     ? `${usd.format(plan.perMonthCents / 100)} ${copy.perMonthShort}`
-                    : cycle === "quarter"
-                      ? copy.billedQuarterly.replace("{amount}", usd.format(plan.perMonthCents * 3 / 100))
-                      : copy.billedAnnually.replace("{amount}", usd.format(plan.perMonthCents * 12 / 100))}
+                    : (cycle === "quarter" ? copy.billedQuarterly : copy.billedAnnually)
+                      .replace("{amount}", usd.format(CATALOG[tierId][cycle] / 100))}
                 </p>
               )}
 
@@ -193,7 +188,7 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
 
       <div className="mt-20">
         <div className="text-center"><h2 className="text-2xl font-bold tracking-tight md:text-3xl">{copy.compareTitle}</h2><p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{copy.compareDescription}</p></div>
-        <div className="mt-8 overflow-x-auto rounded-2xl border border-border bg-card">
+        <div tabIndex={0} role="region" aria-label={copy.compareTitle} className="mt-8 overflow-x-auto rounded-xl border border-border bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="sticky top-0 bg-muted/80 backdrop-blur">
               <tr><th className="px-5 py-4 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">{lang === "zh" ? "功能" : "Feature"}</th>{PAID_TIER_IDS.map((tierId) => <th key={tierId} className="px-5 py-4 text-center text-xs font-bold capitalize">{tierId}</th>)}</tr>
@@ -204,7 +199,10 @@ export function PricingCalculator({ lang }: { lang: Lang }) {
                   <td className="px-5 py-3.5 text-muted-foreground">{row.label}</td>
                   {row.values.map((value, index) => (
                     <td key={index} className="px-5 py-3.5 text-center">
-                      {typeof value === "boolean" ? value ? <Check className="mx-auto size-4 text-success" /> : <Minus className="mx-auto size-4 text-muted-foreground/40" /> : <span className={cn("text-xs font-medium", value === copy.values.roadmap ? "text-warning" : "text-foreground")}>{value}</span>}
+                      {typeof value === "boolean" ? <>
+                        <span className="sr-only">{value ? copy.values.included : copy.values.notIncluded}</span>
+                        {value ? <Check className="mx-auto size-4 text-success" aria-hidden /> : <Minus className="mx-auto size-4 text-muted-foreground/40" aria-hidden />}
+                      </> : <span className={cn("text-xs font-medium", value === copy.values.approvalRequired ? "text-warning" : "text-foreground")}>{value}</span>}
                     </td>
                   ))}
                 </tr>

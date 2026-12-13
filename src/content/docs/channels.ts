@@ -82,13 +82,13 @@ export const channels: Record<Lang, DocGroup> = {
         summary: "A seven-day recovery snapshot delivered to the owner and your chat channels.",
         minutes: 3,
         figure: "channels",
-        intro: "Once a week, Oweline sends a rolling 7-day summary: overdue totals by aging bucket, paid amounts grouped by the Legacy 14-day follow-up window, pending approvals and top recovered customers.",
+        intro: "The weekly digest shows overdue balances by aging bucket, pending approvals and operating alerts. In enabled workspaces it also shows itemized payment totals by currency for the last seven completed UTC days, with coverage gaps labeled.",
         prerequisites: ["Access to Settings"],
         sections: [
           { heading: "Control delivery", steps: [
             { title: "Open Settings and find Weekly digest", detail: "On by default for every organization." },
             { title: "Toggle it off or on", detail: "The digest goes to the organization owner email; a three-line summary also goes to configured Telegram or Slack channels." },
-            { title: "Click Send now", detail: "Generates one digest immediately for a preview. Repeated clicks within the same window are deduplicated." },
+            { title: "Open the report preview", detail: "The weekly health report preview does not send a message. Send now requests a delivery when business sending is enabled." },
           ] },
           { heading: "When it sends", paragraphs: [
             "The digest targets once per rolling 7 days. If a scheduled attempt fails, it retries on the next cycle - you will not lose the week, it just arrives late.",
@@ -180,13 +180,13 @@ export const channels: Record<Lang, DocGroup> = {
         summary: "发送给所有者和聊天通道的七天回款快照。",
         minutes: 3,
         figure: "channels",
-        intro: "每周一次，Oweline 发送滚动 7 天摘要：按账龄分桶的逾期总额、按 14 天历史跟进窗口分组的回款金额、待审批数量和回款 Top 客户。",
+        intro: "每周摘要展示逾期账龄、待审批数量及运营提醒。启用逐笔台账的工作区还可查看最近七个完整 UTC 日按币种统计的付款额。覆盖缺口会单独标记。",
         prerequisites: ["可以访问 Settings"],
         sections: [
           { heading: "控制送达", steps: [
             { title: "打开 Settings 找到 Weekly digest", detail: "默认对所有组织开启。" },
             { title: "切换开关", detail: "完整报告发到组织所有者邮箱；三行摘要同时发到已配置的 Telegram 或 Slack。" },
-            { title: "点击 Send now", detail: "立即生成一份用于预览。同一窗口内重复点击会去重。" },
+            { title: "打开健康报告预览", detail: "预览不会发送消息。业务发送已启用时，手动发送按钮会请求投递。" },
           ] },
           { heading: "什么时候发", paragraphs: [
             "按滚动 7 天窗口每期一次。定时发送失败会在下个周期自动重试——不会丢掉那一周，只是晚到。",

@@ -1,7 +1,7 @@
-# Oweline 上线运维手册（P2）
+# Oweline 历史上线手册
 
-> 当前目标部署形态：阿里云 ECS（Alibaba Cloud Linux 3.2104，美国弗吉尼亚）+ 同地域 RDS PostgreSQL + Cloudflare 代理 + Nginx + systemd Web/Worker。
-> 当前可执行手册见 `deploy/README.md`；本文件保留历史 Vercel 说明，第 1 节不再作为当前部署步骤。
+> **历史参考。当前生产部署只使用 [ECS 生产 Runbook](../deploy/README.md)。**
+> 现行生产拓扑以该手册为准，包含 ECS、同机 PostgreSQL、Cloudflare、Nginx 及 systemd Web / Worker。
 > 客户 Stripe 数据通过 BYO-Key（客户自带只读受限密钥）接入，无需平台 Stripe 账户。
 
 ## 1. 历史 Vercel 部署步骤（当前不执行）

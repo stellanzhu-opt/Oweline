@@ -5,7 +5,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { Badge, Button, Card } from "@/components/ui";
 import { getLang } from "@/i18n";
 
-export const metadata: Metadata = { title: "Partners", description: "A partner program for bookkeepers, Stripe agencies and revenue consultants who manage receivables for B2B clients." };
+export const metadata: Metadata = { title: "Partners", description: "Partner inquiries for bookkeepers, Stripe agencies and consultants who help B2B teams manage receivables.", alternates: { canonical: "/partners" } };
 
 const PARTNER_ICONS = [Building2, Megaphone, Users];
 const PARTNER_COPY = {

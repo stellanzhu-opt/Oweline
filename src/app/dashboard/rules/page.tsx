@@ -41,11 +41,6 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
   const paidByLedger = recovery?.basis === "ledger" ? await getRecoveryByCategory(so.org.id, recovery) : null;
   const rules = await db.select().from(dunningRules).where(eq(dunningRules.orgId, so.org.id)).orderBy(asc(dunningRules.category), asc(dunningRules.offsetDays));
   const { tier } = await getOrgTier(so.org.id);
-  // Rules left disabled because the current plan caps rules per category. They
-  // are preserved (never deleted) so an upgrade can restore them.
-  const overCapCount = Number.isFinite(tier.maxRulesPerCategory)
-    ? rules.filter((rule) => !rule.enabled).length
-    : 0;
 
   const byCategory = new Map<string, typeof rules>();
   for (const r of rules) {
@@ -54,8 +49,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
     byCategory.set(r.category, list);
   }
 
-  // Gradual delegation stats (evidence: report 2.2 — approval is a trust-building
-  // mechanism; show per-category pay-after-send rate and let users hand over control).
+  // Keep the authorization history, with one historical invoice per category.
   const orgRuleIds = rules.map((r) => r.id);
   const sentRows = orgRuleIds.length
     ? await db
@@ -68,16 +62,16 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
   for (const s of sentRows) sentByCategory.set(s.category, (sentByCategory.get(s.category) ?? 0) + 1);
   const paidRows = orgRuleIds.length
     ? await db
-        .select({ category: dunningRules.category, resolution: paymentFailures.resolution })
+        .selectDistinct({ category: dunningRules.category, invoiceId: invoices.id })
         .from(dunningEvents)
         .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
         .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
         .innerJoin(paymentFailures, eq(paymentFailures.invoiceId, invoices.id))
-        .where(and(inArray(dunningEvents.ruleId, orgRuleIds), eq(dunningEvents.status, "sent")))
+        .where(and(inArray(dunningEvents.ruleId, orgRuleIds), eq(dunningEvents.status, "sent"), eq(paymentFailures.resolution, "our_flow")))
     : [];
   const paidByCategory = new Map<string, number>();
   for (const p of paidRows) {
-    if (p.resolution === "our_flow") paidByCategory.set(p.category, (paidByCategory.get(p.category) ?? 0) + 1);
+    paidByCategory.set(p.category, (paidByCategory.get(p.category) ?? 0) + 1);
   }
 
   return (
@@ -88,11 +82,6 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
       </div>
 
       {recovery && <RecoverySummaryPanel summary={recovery} zh={lang === "zh"} />}
-      {overCapCount > 0 && (
-        <div className="rounded-lg border border-warning/25 bg-warning/10 p-4 text-sm text-warning">
-          {t("rl.overCapNotice", { count: overCapCount, cap: tier.maxRulesPerCategory })}
-        </div>
-      )}
 
       {sp.error === "autosend_confirm" && (
         <div className="rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning">
@@ -119,16 +108,19 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
           {(["invoice_unpaid", "soft", "expired", "hard"] as const).map((cat) => {
             const sent = sentByCategory.get(cat) ?? 0;
             const paid = paidByCategory.get(cat) ?? 0;
-            const anyApproval = rules.some((r) => r.category === cat && r.requireApproval);
+            const activeRules = byCategory.get(cat)?.filter((rule) => rule.enabled) ?? [];
+            const anyApproval = activeRules.some((rule) => rule.requireApproval);
             const canDelegate = canDelegateCategory(sent, paid);
             return (
-              <div key={cat} className="flex items-center justify-between rounded-lg border border-border p-3">
+              <div key={cat} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
                 <div>
                   <p className="text-sm font-medium capitalize">{cat.replace("_", " ")}</p>
-                  <p className="text-xs text-muted-foreground">{sent} {lang === "zh" ? "已发送" : "sent"} · {paid} {lang === "zh" ? "付款前观察到邮件（Legacy）" : "payments after an observed email (Legacy)"}</p>
+                  <p className="text-xs text-muted-foreground">{sent} {lang === "zh" ? "已发送" : "sent"} · {paid} {lang === "zh" ? "笔账款符合历史跟进记录" : "invoices matched by the legacy follow-up record"}</p>
                   {paidByLedger && <p className="text-xs text-muted-foreground">{lang === "zh" ? "关联付款（台账）" : "Associated payments (ledger)"} · {paidByLedger.filter((row) => row.category === cat).map((row) => formatMoney(Number(row.amount), row.currency)).join(" / ") || "—"}</p>}
                 </div>
-                {anyApproval ? (
+                {activeRules.length === 0 ? (
+                  <Badge variant="muted">{lang === "zh" ? "无启用策略" : "No active policies"}</Badge>
+                ) : anyApproval ? (
                   canDelegate ? (
                   <details className="min-w-0">
                     <summary className="inline-flex cursor-pointer list-none items-center rounded-md border border-input px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-muted">
@@ -158,7 +150,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
                     </Button>
                   )
                 ) : (
-                  <Badge variant="success">{t("rl.autoBadge")}</Badge>
+                  <Badge variant="muted">{lang === "zh" ? "策略配置为自动" : "Automatic policy configured"}</Badge>
                 )}
               </div>
             );

@@ -8,9 +8,11 @@ type Milestone = "signup_completed" | "stripe_connected" | "initial_sync_complet
   | "followup_sent" | "followup_delivered";
 type Visit = "action_queue_opened" | "case_viewed" | "recovery_link_opened" | "recommendation_viewed";
 
+export type PublicExperienceEvent = "demo_viewed" | "hero_demo_clicked" | "hero_signup_clicked" | "product_demo_scenario_changed";
+
 type ReceivablesEventInput =
   | { event: Milestone | Visit; orgId: string; dedupeKey?: string }
-  | { event: "demo_viewed"; orgId: null; dedupeKey?: string };
+  | { event: PublicExperienceEvent; orgId: null; dedupeKey?: string };
 
 export async function insertReceivablesEvent(executor: DbExecutor, input: ReceivablesEventInput, occurredAt?: Date) {
     await executor.insert(receivablesProductEvents).values({

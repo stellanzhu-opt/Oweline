@@ -10,6 +10,8 @@ import { LEGAL_DOCS, LEGAL_KINDS } from "@/content/legal";
 import { LEGAL_SET_VERSION, hasAcceptedLegalSet } from "@/lib/legal/version";
 import { getCurrentUser } from "@/lib/security/authz";
 
+export const metadata = { robots: { index: false, follow: false } };
+
 export default async function LegalAcceptGatePage() {
   const current = await getCurrentUser();
   if (!current) redirect("/login");

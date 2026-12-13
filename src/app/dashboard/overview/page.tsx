@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Wallet, AlertTriangle, Zap, TrendingUp } from "lucide-react";
+import { Wallet, AlertTriangle } from "lucide-react";
 import { getReadyDb, db } from "@/db";
-import { invoices, customers, paymentFailures, dunningEvents, dunningRules, emailOutbox } from "@/db/schema";
+import { invoices, customers, dunningEvents, dunningRules, emailOutbox } from "@/db/schema";
 import { eq, and, inArray, sql, desc } from "drizzle-orm";
-import { daysBetween, formatUsd } from "@/lib/utils";
+import { daysBetween, formatMoney } from "@/lib/utils";
 import { getSessionOrg, getOrgConnectionIds } from "@/lib/org";
 import { caseWorkflowEnabled } from "@/lib/receivables/case-rollout";
 import { runReconcileAction, simulateEventAction, runDunningNowAction, simulateRecoveryAction, callOutcomeAction } from "@/app/actions";
@@ -58,31 +58,24 @@ export default async function OverviewPage({
     invoiceCount: allInv.length,
   });
 
-  let outstanding = 0, overdue = 0;
+  const balances = new Map<string, { outstanding: number; overdue: number }>();
   const buckets = [
     { label: "0–30d", max: 30, amount: 0 },
     { label: "31–60d", max: 60, amount: 0 },
     { label: "61+d", max: Infinity, amount: 0 },
   ];
   for (const { inv } of allInv) {
-    if (inv.status !== "open" || inv.currency !== "usd") continue;
-    outstanding += inv.amountRemaining;
+    if (inv.status !== "open") continue;
+    const balance = balances.get(inv.currency) ?? { outstanding: 0, overdue: 0 };
+    balances.set(inv.currency, balance);
+    balance.outstanding += inv.amountRemaining;
     const over = daysBetween(new Date(), inv.dueDate);
     if (over > 0) {
-      overdue += inv.amountRemaining;
-      buckets.find((b) => over <= b.max)!.amount += inv.amountRemaining;
+      balance.overdue += inv.amountRemaining;
+      if (inv.currency === "usd") buckets.find((b) => over <= b.max)!.amount += inv.amountRemaining;
     }
   }
-
-  const failures = await db
-    .select({ resolution: paymentFailures.resolution, resolvedAt: paymentFailures.resolvedAt })
-    .from(paymentFailures)
-    .where(inArray(paymentFailures.connectionId, connIds));
-  const resolved = failures.filter((f) => f.resolvedAt);
-  const stripeAuto = resolved.filter((f) => f.resolution === "stripe_auto").length;
-  const ourFlow = resolved.filter((f) => f.resolution === "our_flow").length;
-  const resolvedTotal = stripeAuto + ourFlow;
-  const autoPct = resolvedTotal > 0 ? Math.round((stripeAuto / resolvedTotal) * 100) : 0;
+  const totals = [...balances.entries()].sort(([a], [b]) => a.localeCompare(b));
 
   const recent = await db
     .select({ ev: dunningEvents, inv: invoices, cust: customers })
@@ -90,7 +83,7 @@ export default async function OverviewPage({
     .innerJoin(dunningRules, eq(dunningRules.id, dunningEvents.ruleId))
     .innerJoin(invoices, eq(invoices.id, dunningEvents.invoiceId))
     .innerJoin(customers, eq(customers.id, invoices.customerId))
-    .where(eq(dunningRules.orgId, org.id))
+    .where(and(eq(dunningRules.orgId, org.id), inArray(invoices.connectionId, connIds)))
     .orderBy(desc(dunningEvents.createdAt))
     .limit(6);
 
@@ -118,10 +111,9 @@ export default async function OverviewPage({
         title={t("ov.title")}
         sub={t("ov.sub")}
         actions={
-          <>
-            <form action={runReconcileAction}><Button variant="ghost" size="sm" type="submit">{t("ov.syncNow")}</Button></form>
-            <form action={runDunningNowAction}><Button size="sm" type="submit">{t("ov.runCycle")}</Button></form>
-          </>
+          hasActiveConnection(so.conns) && <form action={runReconcileAction}>
+            <Button variant="outline" size="sm" type="submit">{t("ov.syncNow")}</Button>
+          </form>
         }
       />
 
@@ -145,14 +137,12 @@ export default async function OverviewPage({
 
       {recovery && <RecoverySummaryPanel summary={recovery} zh={lang === "zh"} />}
       {/* Row 1: KPI cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={t("ov.statOutstanding")} value={formatUsd(outstanding)} sub={t("ov.statOutstandingSub")} icon={<Wallet />} hint={<InfoHint text={t("ov.hintOutstanding")} />} />
-        <StatCard label={t("ov.statOverdue")} value={formatUsd(overdue)} tone="text-destructive" sub={t("ov.statOverdueSub")} icon={<AlertTriangle />} hint={<InfoHint text={t("ov.hintOverdue")} />} />
-        {recovery?.basis !== "ledger" && <>
-          <StatCard label={t("ov.statAuto")} value={String(stripeAuto)} sub={t("ov.statAutoSub")} icon={<Zap />} hint={<InfoHint text={t("ov.hintAuto")} />} />
-          <StatCard label={t("ov.statOurs")} value={String(ourFlow)} tone="text-success" sub={t("ov.statOursSub")} icon={<TrendingUp />} hint={<InfoHint text={t("ov.hintOurs")} />} />
-        </>}
-      </div>
+      {totals.map(([currency, balance]) => (
+        <div key={currency} className="grid gap-4 sm:grid-cols-2">
+          <StatCard label={`${t("ov.statOutstanding")} · ${currency.toUpperCase()}`} value={formatMoney(balance.outstanding, currency)} sub={t("ov.statOutstandingSub")} icon={<Wallet />} hint={<InfoHint text={t("ov.hintOutstanding")} />} />
+          <StatCard label={`${t("ov.statOverdue")} · ${currency.toUpperCase()}`} value={formatMoney(balance.overdue, currency)} tone="text-destructive" sub={t("ov.statOverdueSub")} icon={<AlertTriangle />} hint={<InfoHint text={t("ov.hintOverdue")} />} />
+        </div>
+      ))}
 
       {allInv.length === 0 && (
         <Card className="border-primary/20 bg-primary/5">
@@ -177,40 +167,13 @@ export default async function OverviewPage({
         </Card>
       )}
 
-      {/* Row 2: aging chart (2/3) + recovery attribution (1/3) */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      {balances.has("usd") && (
+        <Card>
           <CardHeader><CardTitle>{t("ov.agingTitle")} · USD</CardTitle></CardHeader>
           <CardContent><AgingChart data={buckets} tooltipLabel={t("ov.agingTooltip")} /></CardContent>
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle>{t("ov.attrTitle")} · Legacy</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            {resolvedTotal > 0 ? (
-              <>
-                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                  <div className="bg-chart-1" style={{ width: `${autoPct}%` }} />
-                  <div className="bg-success" style={{ width: `${100 - autoPct}%` }} />
-                </div>
-                <div className="space-y-2.5 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 text-muted-foreground"><span className="size-2 rounded-full bg-chart-1" />{t("ov.attrAuto")}</span>
-                    <span className="font-semibold text-foreground">{stripeAuto}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 text-muted-foreground"><span className="size-2 rounded-full bg-success" />{t("ov.attrOurs")}</span>
-                    <span className="font-semibold text-foreground">{ourFlow}</span>
-                  </div>
-                </div>
-                <p className="border-t border-border/60 pt-3 text-xs text-muted-foreground">{t("ov.attrResolved", { count: resolvedTotal })}</p>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t("ov.attrNone")}</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      )}
 
       {/* Row 3.5: call list */}
       {callList.length > 0 && (
@@ -226,7 +189,7 @@ export default async function OverviewPage({
                 {callList.map(({ inv, cust }) => (
                   <tr key={inv.id}>
                     <Td>{cust.name ?? cust.email}</Td>
-                    <Td>{formatUsd(inv.amountDue)}</Td>
+                    <Td>{formatMoney(inv.amountRemaining, inv.currency)}</Td>
                     <Td>{daysBetween(new Date(), inv.dueDate)}d</Td>
                     <Td>{cust.email}</Td>
                     <Td>
@@ -270,7 +233,7 @@ export default async function OverviewPage({
                   <tr key={r.ev.id}>
                     <Td>{r.cust.name}</Td>
                     <Td><Badge variant={STATUS_VARIANT[r.ev.status] ?? "muted"}>{t(`status.${r.ev.status}` as DictKey)}</Badge></Td>
-                    <Td className="text-right text-muted-foreground">{formatUsd(r.inv.amountDue)}</Td>
+                    <Td className="text-right text-muted-foreground">{formatMoney(r.inv.amountDue, r.inv.currency)}</Td>
                   </tr>
                 ))}
                 {recent.length === 0 && <tr><Td colSpan={3} className="text-muted-foreground">{t("ov.recentEmpty")}</Td></tr>}
@@ -290,6 +253,7 @@ export default async function OverviewPage({
                 <form action={simulateEventAction}><input type="hidden" name="kind" value="payment_failed" /><Button variant="outline" size="sm" type="submit">{t("ov.simFail")}</Button></form>
                 <form action={simulateEventAction}><input type="hidden" name="kind" value="invoice_paid" /><Button variant="outline" size="sm" type="submit">{t("ov.simPaid")}</Button></form>
                 <form action={simulateRecoveryAction}><Button variant="success" size="sm" type="submit">{t("ov.simRecovery")}</Button></form>
+                <form action={runDunningNowAction}><Button variant="outline" size="sm" type="submit">{t("ov.runCycle")}</Button></form>
               </>
             )}
             <p className="w-full border-t border-border/60 pt-3 text-xs text-muted-foreground">

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { invoices, customers } from "@/db/schema";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, ilike, or } from "drizzle-orm";
 import { orgs } from "@/db/schema";
 import { toCsv } from "@/lib/csv";
-import { daysBetween } from "@/lib/utils";
+import { daysBetween, stripeAmountDecimal } from "@/lib/utils";
 import { getOrgConnectionIds } from "@/lib/org";
 import { checkOrgAccess } from "@/lib/plans/entitlements";
 import { getCurrentUser, hasRecentStepUp } from "@/lib/security/authz";
@@ -20,11 +20,16 @@ export async function GET(req: NextRequest) {
   if (!access.allowed) return NextResponse.json({ error: "plan_required", reason: access.reason }, { status: 403 });
   const connIds = await getOrgConnectionIds(org.id);
   const status = req.nextUrl.searchParams.get("status");
-  const where = connIds.length > 0
-    ? status && status !== "all"
-      ? and(inArray(invoices.connectionId, connIds), eq(invoices.status, status))
-      : inArray(invoices.connectionId, connIds)
-    : inArray(invoices.id, []);
+  const connection = req.nextUrl.searchParams.get("connection");
+  const currency = req.nextUrl.searchParams.get("currency");
+  const q = req.nextUrl.searchParams.get("q")?.trim().slice(0, 100);
+  const scopedConnections = connection ? connIds.filter((id) => id === connection) : connIds;
+  const where = and(
+    inArray(invoices.connectionId, scopedConnections),
+    status && status !== "all" ? eq(invoices.status, status) : undefined,
+    currency && /^[a-z]{3}$/.test(currency) ? eq(invoices.currency, currency) : undefined,
+    q ? or(ilike(customers.name, `%${q}%`), ilike(customers.email, `%${q}%`), ilike(invoices.stripeInvoiceId, `%${q}%`)) : undefined,
+  );
   const rows = await db
     .select({ inv: invoices, cust: customers })
     .from(invoices)
@@ -36,7 +41,7 @@ export async function GET(req: NextRequest) {
       r.inv.stripeInvoiceId,
       r.cust.name ?? "",
       r.inv.stripePaymentContext?.recipientMissing === true ? "" : r.cust.email,
-      (r.inv.amountDue / 100).toFixed(2),
+      stripeAmountDecimal(r.inv.amountDue, r.inv.currency),
       r.inv.currency,
       r.inv.status,
       r.inv.dueDate.toISOString().slice(0, 10),

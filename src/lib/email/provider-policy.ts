@@ -27,13 +27,19 @@ const RECEIVABLES_ROLE: Record<TransportKind, string> = {
   managed_esp: "merchant", gmail_api: "mailbox", graph: "mailbox", smtp: "mailbox", byo_esp: "byo_esp",
 };
 
+export function supportsReceivablesPurpose(provider: string): boolean {
+  // Resend's policy prohibits third-party collection and does not grant exceptions.
+  return provider !== "resend" && provider !== "byo_resend";
+}
+
 export function accountAllowsReceivables(
   account: Pick<typeof emailProviderAccounts.$inferSelect, "provider" | "role" | "enabled" | "policyStatus" | "reviewedAt" | "receivablesApproval">,
   provider: string,
   transport: TransportKind,
   now = new Date(),
 ): boolean {
-  return account.provider === provider && account.role === RECEIVABLES_ROLE[transport] && policyReviewFresh(account, now)
+  return supportsReceivablesPurpose(provider) && account.provider === provider
+    && account.role === RECEIVABLES_ROLE[transport] && policyReviewFresh(account, now)
     && receivablesPurposeApproved(account.receivablesApproval, provider, now);
 }
 

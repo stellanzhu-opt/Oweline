@@ -20,6 +20,7 @@ export interface CaseRow extends Record<string, unknown> {
   state: Group;
   currency: string;
   amount_remaining: number;
+  amount_paid: number;
   due_date: Date | string;
   age: number;
   action: string;
@@ -44,7 +45,7 @@ function cases(orgId: string, now: Date, zone: string, invoiceId?: string) {
     with facts as (
       select i.id, i.connection_id, c.label as connection_label, c.status as connection_status,
         c.sync_status, c.last_sync_at, c.send_locked_reason, i.dunning_held_at, u.name as customer_name, u.email, i.stripe_invoice_id,
-        i.status, i.currency, i.amount_remaining, i.due_date, i.paid_at,
+        i.status, i.currency, i.amount_remaining, i.amount_paid, i.due_date, i.paid_at,
         i.stripe_projection_version as projection_version, i.promised_payment_date as promised_date,
         i.dispute_open or coalesce(i.stripe_payment_context->>'disputeState' = 'open', false) as dispute_open,
         customer_dispute.id is not null as customer_dispute_open,
@@ -178,6 +179,7 @@ export interface SummaryRow extends Record<string, unknown> {
   count: number;
   open: number;
   balance: string;
+  overdue_balance: string;
   overdue: number;
   overdue30: number;
   failed: number;
@@ -193,6 +195,7 @@ export async function summarizeCases(orgId: string, now: Date, zone: string) {
     select currency, connection_id, state, count(*)::int as count,
       count(*) filter (where status = 'open')::int as open,
       coalesce(sum(amount_remaining) filter (where status = 'open'), 0)::text as balance,
+      coalesce(sum(amount_remaining) filter (where status = 'open' and age > 0), 0)::text as overdue_balance,
       count(*) filter (where status = 'void')::int as voided,
       count(*) filter (where status = 'uncollectible')::int as uncollectible,
       count(*) filter (where status = 'open' and (dispute_open or customer_dispute_open))::int as disputes,
