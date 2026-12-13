@@ -107,50 +107,35 @@ test.describe("demo workspace", () => {
 });
 
 test.describe("mobile layout", () => {
-  test("hero recovery preview keeps its columns apart on a narrow viewport", async ({ page }) => {
+  test("the labeled sample queue fits a narrow viewport", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-
-    const layout = await page.evaluate(() => {
-      const findValue = (value: string) =>
-        [...document.querySelectorAll("p")].find((node) => node.textContent?.trim() === value);
-      const boxes = ["$48,250", "$31,400", "$12,880"].map((value) => {
-        const node = findValue(value);
-        if (!node) return null;
-        const rect = node.getBoundingClientRect();
-        return {
-          left: rect.left,
-          right: rect.right,
-          clientWidth: node.clientWidth,
-          scrollWidth: node.scrollWidth,
-        };
-      });
-      return { boxes, scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth };
-    });
-
-    expect(layout.scrollWidth).toBeLessThanOrEqual(layout.innerWidth + 1);
-    for (const box of layout.boxes) expect(box).not.toBeNull();
-    // The original bug squeezed the content column to ~200px, so each KPI
-    // value overflowed its card and ran into the next one.
-    for (const box of layout.boxes) {
-      expect(box!.scrollWidth).toBeLessThanOrEqual(box!.clientWidth + 1);
+    const preview = page.getByRole("region", { name: "Receivables workbench preview" });
+    await expect(preview.getByText("Sample Data", { exact: true })).toBeVisible();
+    for (const row of await preview.getByRole("button").all()) {
+      const box = await row.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     }
-    for (let i = 1; i < layout.boxes.length; i += 1) {
-      expect(layout.boxes[i - 1]!.right).toBeLessThanOrEqual(layout.boxes[i]!.left);
-    }
+    await expect(preview.getByRole("button")).toHaveCount(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
   });
 });
 
 test.describe("default theme", () => {
-  test("login renders dark by default regardless of the OS color scheme", async ({ page }) => {
-    await page.emulateMedia({ colorScheme: "light" });
+  test("login starts light even when the OS prefers dark", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/login");
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("light");
+  });
+
+  test("an explicit dark preference survives navigation", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("cr-theme", "dark"));
     await page.goto("/login");
     await expect(page.locator("html")).toHaveClass(/dark/);
-    const rgb = await page.evaluate(() =>
-      getComputedStyle(document.body).backgroundColor.match(/\d+/g)?.map(Number) ?? [],
-    );
-    expect(rgb.length).toBeGreaterThanOrEqual(3);
-    expect(rgb[0] + rgb[1] + rgb[2]).toBeLessThan(300);
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
   });
 
   test("explicit light selection stays light", async ({ page }) => {
