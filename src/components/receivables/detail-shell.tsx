@@ -4,20 +4,21 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 export function DetailShell({ title, closeHref, children }: { title: string; closeHref: string; children: React.ReactNode }) {
-  const section = useRef<HTMLElement>(null);
+  const modal = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   useEffect(() => {
-    section.current?.focus();
+    const dialog = modal.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 sm:flex sm:justify-end">
-      <section ref={section} tabIndex={-1} aria-label={title} className="h-full overflow-y-auto overscroll-contain bg-background px-4 pb-6 outline-none sm:w-[min(100%,40rem)] sm:px-6"
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.defaultPrevented) router.push(closeHref);
-        }}>
+    <dialog ref={modal} aria-label={title}
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background px-4 pb-6 text-foreground backdrop:bg-black/40 sm:w-[min(100%,40rem)] sm:px-6"
+      onCancel={(event) => { event.preventDefault(); router.push(closeHref); }}>
+      <section aria-label={title}>
         {children}
       </section>
-    </div>
+    </dialog>
   );
 }

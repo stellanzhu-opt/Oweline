@@ -11,6 +11,6 @@
 | 可分享健康报告 | Implemented | 完整台账优先。历史快照兼容，显式标为已解决失败记录的历史推断。 |
 | 付款通知 | Implemented | 邮件和通知的历史类别用于说明观察到的跟进时序；不可推导跟进导致付款。 |
 | 公开首页、定价、演示 | Implemented | 首页去掉增量回款估算，示例仍带标签，定价用于比较容量与权益。 |
-| 规则、自动授权 | Implemented | 既有 `our_flow` 仍为历史授权门槛。其字段兼容和规则资格语义保留。 |
+| 规则、自动授权 | Implemented | 既有 `our_flow` 仍为历史授权门槛。展示按类别和发票去重，标注历史记录。显示策略配置与实际外发资格分别判断。 |
 
 主要变更位于 `src/lib/reports/recovery-summary.ts`、`src/lib/reports/weekly-digest.ts`、`src/components/recovery-summary.tsx`、`src/app/dashboard/overview/page.tsx` 与分享报告页面。无需数据库迁移、新环境变量或历史回填。回退为撤销对应应用差异，回退会恢复周报旧口径。

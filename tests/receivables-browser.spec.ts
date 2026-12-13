@@ -118,7 +118,7 @@ test("external evidence stays in reconciliation after verification", async ({ pa
   await record.getByLabel("Reason").fill("Duplicate bank statement");
   await record.getByRole("button", { name: "Confirm revocation" }).click();
   await expect(record.getByText(/Revoked/)).toBeVisible();
-  await expect(detail.getByText(/external_payment_revoked/)).toBeVisible();
+  await expect(detail.getByText(/External payment verification revoked/)).toBeVisible();
 });
 
 test("sample workbench works on a narrow viewport without an account", async ({ page }) => {
@@ -153,7 +153,20 @@ test("independent local dispute and payment promise remain visible through case 
   await expect(detail.getByText(/Customer invoice dispute pauses reminders/)).toHaveCount(0);
   await expect(detail.getByText(/Payment promise pauses reminders/)).toBeVisible();
   await expect(detail.getByRole("link", { name: "Open verified billing destination" })).toHaveCount(0);
-  await expect(detail.getByText(/customer_dispute_resolved/)).toBeVisible();
+  await expect(detail.getByText(/Customer dispute resolved/)).toBeVisible();
+});
+
+test("opens and dismisses mobile invoice details from a keyboard-accessible queue", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "One-click demo login" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/receivables$/);
+  const queue = page.getByRole("list", { name: "Receivables in this queue" });
+  await queue.getByRole("link").first().press("Enter");
+  await expect(page.getByRole("dialog", { name: "Invoice details" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Invoice details" })).toHaveCount(0);
+  await expect(queue).toBeVisible();
 });
 
 test("workbench supports filtering, review, safe payment fallback and scoped detail", async ({ page }) => {

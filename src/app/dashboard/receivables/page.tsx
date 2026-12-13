@@ -72,6 +72,12 @@ const activityLabels: Record<string, [string, string]> = {
   "case:promise_created": ["Payment promise recorded", "已记录付款承诺"], "case:promise_updated": ["Payment promise updated", "已更新付款承诺"],
   "case:promise_cancelled": ["Payment promise canceled", "已取消付款承诺"], "case:customer_dispute_opened": ["Customer dispute opened", "已登记客户争议"],
   "case:customer_dispute_updated": ["Customer dispute updated", "已更新客户争议"], "case:customer_dispute_resolved": ["Customer dispute resolved", "已解决客户争议"],
+  "case:external_payment_reported": ["External payment reported", "已报告外部付款"],
+  "case:external_payment_review_started": ["External payment review started", "已开始核查外部付款"],
+  "case:external_payment_verified": ["External payment verified", "已核实外部付款"],
+  "case:external_payment_rejected": ["External payment rejected", "已拒绝外部付款"],
+  "case:external_payment_revoked": ["External payment verification revoked", "已撤销外部付款核实"],
+  "case:external_payment_reconciled": ["External payment reconciled", "已完成外部付款对账"],
   "review:reviewed": ["Case reviewed", "已审阅账款"],
 };
 
