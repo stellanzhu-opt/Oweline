@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
+export const metadata = { robots: { index: false, follow: false } };
 
 const ERRORS: Record<string, DictKey> = {
   weak: "reset.errorWeak",

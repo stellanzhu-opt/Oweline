@@ -3,7 +3,7 @@ import LegalPage from "@/components/marketing/legal-page";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
-  alternates: { canonical: "/privacy", languages: { en: "/privacy", "zh-CN": "/privacy" } },
+  alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPage() {

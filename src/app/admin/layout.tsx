@@ -8,6 +8,8 @@ import { LogOut } from "lucide-react";
 import { getLang } from "@/i18n";
 import { requireAdmin } from "@/lib/security/authz";
 
+export const metadata = { robots: { index: false, follow: false } };
+
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const current = await requireAdmin();
   const lang = await getLang();

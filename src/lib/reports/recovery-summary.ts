@@ -35,6 +35,7 @@ export async function getRecoverySummary(orgId: string, start: Date, end: Date, 
     currency: paymentFacts.currency,
     kind: paymentFacts.kind,
     attribution: recoveryAttributions.attributionClass,
+    ruleVersion: recoveryAttributions.ruleVersion,
     amount: sql<string>`sum(${paymentFacts.amount})::text`,
     count: sql<number>`count(*)::int`,
   }).from(paymentFacts)
@@ -42,7 +43,7 @@ export async function getRecoverySummary(orgId: string, start: Date, end: Date, 
     .innerJoin(invoices, and(eq(invoices.id, paymentFacts.invoiceId), eq(invoices.connectionId, stripeConnections.id)))
     .leftJoin(recoveryAttributions, and(eq(recoveryAttributions.paymentFactId, paymentFacts.id), eq(recoveryAttributions.current, true)))
     .where(and(eq(paymentFacts.orgId, orgId), eq(paymentFacts.active, true), gte(paymentFacts.occurredAt, start), lt(paymentFacts.occurredAt, end)))
-    .groupBy(paymentFacts.currency, paymentFacts.kind, recoveryAttributions.attributionClass);
+    .groupBy(paymentFacts.currency, paymentFacts.kind, recoveryAttributions.attributionClass, recoveryAttributions.ruleVersion);
   const gaps = await tx.select({
     currency: invoices.currency,
     difference: sql<string>`sum(abs(${invoices.amountPaid}::bigint - coalesce((select sum(${paymentFacts.amount}) from ${paymentFacts}
@@ -76,9 +77,10 @@ export async function getRecoverySummary(orgId: string, start: Date, end: Date, 
   }
   for (const row of gaps) bucket(row.currency).gap = Number(row.difference);
   const currencies = [...byCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  const ruleVersions = [...new Set(rows.flatMap(({ ruleVersion }) => ruleVersion === null ? [] : [ruleVersion]))].sort((a, b) => a - b);
   const balanced = currencies.every((row) => row.gap === 0 && row.unknown === 0);
   return { basis: complete && balanced ? "ledger" as const : "legacy" as const, complete: Boolean(complete), balanced,
-    from: start.toISOString(), to: end.toISOString(), currencies };
+    from: start.toISOString(), to: end.toISOString(), currencies, ruleVersions };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 

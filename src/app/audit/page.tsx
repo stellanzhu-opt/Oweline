@@ -8,7 +8,7 @@ import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Badg
 import { getLang, createT, type DictKey } from "@/i18n";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Free receivables health check", description: "Check overdue amounts, aging buckets and observed payment outcomes without signup." };
+export const metadata = { title: "Stripe Receivables Health Check", description: "See an example receivables health report with overdue balances, aging buckets and observed payment outcomes.", alternates: { canonical: "/audit" } };
 
 const AUDIT_ERRORS = ["oauth_unavailable", "oauth_state", "oauth_failed", "rate_limited"] as const;
 
@@ -21,8 +21,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
 
   const steps = [
     { icon: ScanSearch, title: lang === "zh" ? "使用演示数据运行" : "Run on demo data", desc: lang === "zh" ? "无需 Stripe 密钥即可查看账龄与失败付款分布。" : "No Stripe key is needed to inspect aging and failed payments." },
-    { icon: ShieldCheck, title: lang === "zh" ? "查看账龄与跟进历史" : "See aging and follow-up history", desc: lang === "zh" ? "查看付款前 14 天内是否观察到 Oweline 跟进。" : "See whether Oweline observed a follow-up in the 14 days before payment." },
-    { icon: Share2, title: lang === "zh" ? "生成可分享报告" : "Get a shareable report", desc: lang === "zh" ? "随机 token 生成链接，便于内部讨论。" : "A random token creates a link for internal discussion." },
+    { icon: ShieldCheck, title: lang === "zh" ? "查看账龄与付款证据" : "Review aging and payment evidence", desc: lang === "zh" ? "查看逾期金额分布，并了解付款记录与跟进记录的区别。" : "Inspect overdue balances and see how payment records differ from follow-up history." },
+    { icon: Share2, title: lang === "zh" ? "分享报告" : "Share a report", desc: lang === "zh" ? "知道报告链接的人可访问报告，请只与获准查看的人分享。" : "Anyone with a report link can open it. Share it only with authorized people." },
   ];
 
   return (
@@ -33,7 +33,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <div aria-hidden className="hero-grid mask-fade-top absolute inset-x-0 top-0 -z-10 h-[520px] opacity-50" />
           <div className="mx-auto grid max-w-[1200px] gap-12 lg:grid-cols-[1.05fr_.95fr] lg:items-center">
             <div>
-              <Badge variant="softPrimary">{lang === "zh" ? "免费 · 约 2 分钟" : "Free · 2 minutes"}</Badge>
+              <Badge variant="softPrimary">{lang === "zh" ? "免费报告" : "Free report"}</Badge>
               <h1 className="mt-5 text-balance text-4xl font-bold tracking-[-0.035em] md:text-6xl">{t("audit.title")}</h1>
               <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground md:text-lg">{t("audit.p")}</p>
               <div className="mt-8 grid gap-3 sm:grid-cols-3">{steps.map((step) => (
@@ -51,7 +51,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               <CardContent>
                 {errKey && <p className="mb-4 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">{t(errKey)}</p>}
                 <div className="flex flex-wrap gap-3">
-                  <Link href="/audit/report/demo"><Button size="xl">{t("audit.submit")}<ArrowRight /></Button></Link>
+                  <Link href="/audit/report/demo"><Button size="xl">{lang === "zh" ? "查看示例报告" : "View sample report"}<ArrowRight /></Button></Link>
                   <Link href="/audit/demo" className="self-center text-sm font-medium text-primary underline">
                     {lang === "zh" ? "体验应收工作台演示" : "Explore the sample workbench"}
                   </Link>

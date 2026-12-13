@@ -581,12 +581,15 @@ async function sendEvent(
                 return { status: "paused", reason: "stripe_connection_changed" } as const;
               }
               const [invoice] = await tx.select().from(invoices)
-                .where(eq(invoices.id, row.invoice.id)).for("update");
+                .where(and(eq(invoices.id, row.invoice.id), eq(invoices.connectionId, currentConnection.id))).for("update");
               if (!invoice || invoice.status !== "open" || invoice.amountRemaining <= 0 || invoice.disputeOpen) {
                 return { status: "skipped", reason: "invoice_no_longer_collectible" } as const;
               }
               if (await hasLocalCollectionHold(invoice, tx)) {
                 return { status: "paused", reason: CASE_COLLECTION_HOLD } as const;
+              }
+              if (invoice.stripeProjectionVersion !== row.invoice.stripeProjectionVersion) {
+                return { status: "paused", reason: "stripe_reminder_facts_changed" } as const;
               }
               const currentStripeHold = stripeCollectionHold(row.customer.email, invoice.stripePaymentContext);
               if (currentStripeHold) return { status: "paused", reason: currentStripeHold } as const;

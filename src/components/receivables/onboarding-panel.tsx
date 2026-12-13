@@ -22,11 +22,12 @@ type Connection = Pick<typeof stripeConnections.$inferSelect,
 
 const STALE_AFTER_MS = 36 * 60 * 60 * 1000;
 
-export async function OnboardingPanel({ conns, orgId, counts, actionable }: {
+export async function OnboardingPanel({ conns, orgId, counts, actionable, firstCaseHref }: {
   conns: Connection[];
   orgId: string;
   counts?: Counts;
   actionable?: number;
+  firstCaseHref?: string;
 }) {
   const zh = await getLang() === "zh";
   const active = conns.filter((connection) => connection.status === "active");
@@ -57,6 +58,23 @@ export async function OnboardingPanel({ conns, orgId, counts, actionable }: {
     empty: zh ? "完整同步，范围内无数据" : "Complete sync, no data in scope",
     stale: zh ? "上次完整同步已超过 36 小时" : "Last complete sync over 36 hours ago",
   };
+  if (!connections.length) return (
+    <section className="space-y-4 rounded-xl border bg-card p-5 sm:p-6" aria-labelledby="receivables-health">
+      <div>
+        <h2 id="receivables-health" className="text-lg font-semibold">{zh ? "连接 Stripe 后查看你的账款" : "Connect Stripe to see your receivables"}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{zh ? "访问仅限读取。你可以随时断开连接。" : "Access is read-only, and you can disconnect at any time."}</p>
+      </div>
+      <ol className="list-decimal space-y-1 pl-5 text-sm sm:flex sm:flex-wrap sm:gap-x-9 sm:space-y-0">
+        <li>{zh ? "只读连接 Stripe" : "Connect Stripe with read-only access"}</li>
+        <li>{zh ? "同步发票和付款事件" : "Sync invoices and payment events"}</li>
+        <li>{zh ? "查看第一笔需处理账款" : "Review your first actionable case"}</li>
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        <Link className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href="/dashboard/settings/connections">{zh ? "连接 Stripe（只读）" : "Connect Stripe (read only)"}</Link>
+        <Link className="inline-flex min-h-11 items-center rounded-md border px-4 text-sm font-medium" href="/audit/demo">{zh ? "体验示例工作台" : "Explore sample workspace"}</Link>
+      </div>
+    </section>
+  );
   const metrics = counts ? [
     [zh ? "开放" : "Open", counts.open], [zh ? "逾期" : "Overdue", counts.overdue],
     [zh ? "付款失败" : "Failed payment", counts.failed], [zh ? "需要客户行动" : "Customer action", counts.customerAction],
@@ -66,9 +84,8 @@ export async function OnboardingPanel({ conns, orgId, counts, actionable }: {
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="receivables-health">
       <h2 id="receivables-health" className="font-semibold">{zh ? "应收健康检查" : "Receivables health check"}</h2>
-      {connections.length === 0
-        ? <Link className="text-primary underline" href="/dashboard/settings/connections">{zh ? "连接 Stripe（只读）" : "Connect Stripe (read only)"}</Link>
-        : <ul className="space-y-1 text-sm">{connections.map(({ id, name, sync }) => <li key={id}>{name} · {statuses[sync]}</li>)}</ul>}
+      <ul className="space-y-1 text-sm">{connections.map(({ id, name, sync }) => <li key={id}>{name} · {statuses[sync]}</li>)}</ul>
+      {!healthy && <Link className="text-sm text-primary underline" href="/dashboard/settings/connections">{zh ? "检查连接和同步设置" : "Review connection and sync settings"}</Link>}
       <p className="text-sm text-muted-foreground">{zh
         ? "同步范围包括所有开放发票、最近 120 天创建的终态发票，以及既有本地开放发票的复查。"
         : "Sync covers all open invoices, terminal invoices created in the last 120 days, and previously mirrored open invoices."}</p>
@@ -80,6 +97,8 @@ export async function OnboardingPanel({ conns, orgId, counts, actionable }: {
           ? (zh ? `发现 ${firstActionable} 笔需处理账款，可在下方队列查看建议。` : `${firstActionable} actionable receivables. Review the recommendations in the queue below.`)
           : (zh ? "本次完整同步未发现需处理的异常。" : "No actionable anomalies in the completed sync.")}
       </p>}
+      {healthy && firstCaseHref && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline" href={firstCaseHref}>{zh ? "查看第一笔待处理账款" : "Open the first case"}</Link>}
+      {healthy && firstActionable === 0 && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline" href="/dashboard/invoices">{zh ? "查看全部发票" : "Browse all invoices"}</Link>}
       <details className="space-y-2 text-sm">
         <summary className="cursor-pointer font-medium">{zh ? "上手清单" : "Getting-started checklist"}</summary>
         <ul className="list-disc space-y-1 pl-5">

@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ version: 
   const { version } = await params;
   const lang = await getLang();
   const entry = changelog[lang].find((item) => item.version === version);
-  return entry ? { title: `${entry.version} — ${entry.title}`, description: entry.summary } : {};
+  return entry ? { title: `${entry.version} — ${entry.title}`, description: entry.summary, alternates: { canonical: `/changelog/${version}` } } : {};
 }
 
 export function generateStaticParams() {

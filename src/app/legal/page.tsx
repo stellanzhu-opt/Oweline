@@ -10,7 +10,7 @@ import { LEGAL_DOC_VERSION, LEGAL_SET_VERSION } from "@/lib/legal/version";
 
 export const metadata: Metadata = {
   title: "Legal documents",
-  alternates: { canonical: "/legal", languages: { en: "/legal", "zh-CN": "/legal" } },
+  alternates: { canonical: "/legal" },
 };
 
 export default async function LegalOverviewPage() {

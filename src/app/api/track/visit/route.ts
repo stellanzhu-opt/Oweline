@@ -3,6 +3,7 @@ import { db, getReadyDb } from "@/db";
 import { siteVisits } from "@/db/schema";
 import { hashIdentifier } from "@/lib/crypto";
 import { clientIpFromHeaders } from "@/lib/security/request";
+import { isPublicVisitPath } from "@/lib/public-pages";
 
 const CLASSES = new Set(["direct", "search", "social", "other"]);
 
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
       referrerDomain?: unknown;
       referrerClass?: unknown;
     };
-    const path = typeof body.path === "string" && body.path.startsWith("/") ? body.path.slice(0, 300) : null;
+    const path = isPublicVisitPath(body.path) ? body.path : null;
     const visitorId = typeof body.visitorId === "string" ? body.visitorId.slice(0, 64) : null;
     const visitSessionId = typeof body.visitSessionId === "string" ? body.visitSessionId.slice(0, 64) : null;
     if (!path || !visitorId || !visitSessionId) return new NextResponse(null, { status: 204 });

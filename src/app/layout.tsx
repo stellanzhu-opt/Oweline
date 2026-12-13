@@ -5,14 +5,16 @@ import { VisitTracker } from "@/components/visit-tracker";
 import { getLang } from "@/i18n";
 import { headers } from "next/headers";
 
+const productTitle = "Oweline — Stripe-native receivables exception management";
+const productDescription = "Manage failed and overdue Stripe invoices, review next actions, track promises and disputes, and reconcile payment evidence.";
+
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   title: {
-    default: "Oweline — Recover failed payments without chasing customers",
+    default: productTitle,
     template: "%s · Oweline",
   },
-  description:
-    "Oweline connects to Stripe, classifies failed payments, and runs approval-first follow-ups across email and Telegram.",
+  description: productDescription,
   applicationName: "Oweline",
   keywords: ["Stripe dunning", "failed payments", "accounts receivable", "invoice recovery", "B2B billing"],
   authors: [{ name: "Oweline" }],
@@ -20,14 +22,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Oweline",
-    title: "Oweline — Recover failed payments without chasing customers",
-    description: "Classify declines, run approval-first recovery cadences, and attribute every recovered dollar.",
+    title: productTitle,
+    description: productDescription,
     images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Oweline" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Oweline",
-    description: "Recover failed payments without chasing customers.",
+    description: productDescription,
     images: ["/opengraph-image"],
   },
   robots: { index: true, follow: true },
@@ -37,18 +39,17 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0e141d" },
-    { media: "(prefers-color-scheme: light)", color: "#f8f5ef" },
+    { color: "#f8f5ef" },
   ],
 };
 
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('cr-theme');var d=t!=='light';document.documentElement.classList.toggle('dark',d);document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
+const THEME_SCRIPT = `(function(){try{var d=localStorage.getItem('cr-theme')==='dark';document.documentElement.classList.toggle('dark',d);document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const lang = await getLang();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang={lang === "zh" ? "zh-CN" : "en"} className="dark" data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang={lang === "zh" ? "zh-CN" : "en"} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <script suppressHydrationWarning nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

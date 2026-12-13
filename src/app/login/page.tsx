@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BrandMark } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { signInCredentialsAction, signInDemoAction } from "@/app/actions";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@/components/ui";
+import { Button, Card, CardContent, CardDescription, CardHeader, Input, Label } from "@/components/ui";
 import { LanguageToggle } from "@/components/language-toggle";
 import { getLang, createT } from "@/i18n";
 import { isDemoLoginAllowed } from "@/lib/stripe/mode";
@@ -42,13 +42,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               ? "login.errorGoogleFailed"
               : null;
   return (
-    <main className="relative flex min-h-screen items-center justify-center px-6 pb-10 pt-24">
+    <main id="main-content" className="relative flex min-h-screen items-center justify-center px-6 pb-10 pt-24">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[36rem] bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,hsl(var(--primary)/0.14),transparent_70%)]" />
       <div className="absolute right-6 top-6 z-10 flex items-center gap-2"><LanguageToggle current={lang} /><ThemeToggle label={lang === "zh" ? "切换明暗主题" : "Toggle light and dark theme"} /></div>
       <Card className="relative w-full max-w-sm shadow-md">
         <CardHeader className="items-center text-center">
           <BrandMark className="mb-2 size-11 shadow-md" />
-          <CardTitle className="text-lg">{t("login.title")}</CardTitle>
+          <h1 className="text-lg font-semibold">{t("login.title")}</h1>
           <CardDescription>{t("login.desc")}</CardDescription>
         </CardHeader>
         <CardContent>

@@ -8,6 +8,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { getLang } from "@/i18n";
 
 export const dynamic = "force-dynamic";
+export const metadata = { robots: { index: false, follow: false } };
 
 export default async function VerifyEmailPage({ searchParams }: { searchParams: Promise<{ token?: string; required?: string; sent?: string; error?: string }> }) {
   const sp = await searchParams;

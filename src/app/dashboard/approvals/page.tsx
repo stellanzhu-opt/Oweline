@@ -93,8 +93,8 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
       {sendingPaused && (
         <div className="rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning">
           {lang === "zh"
-            ? "审核期间业务发送已暂停：催收邮件、审批发送和通知均不会发出。认证邮件不受影响。"
-            : "Business sending is paused during review: collection emails, approvals and notifications will not be sent. Authentication email is unaffected."}
+            ? "客户提醒发送已暂停。你仍可预览、复制草稿，并记录实际完成的人工发送。"
+            : "Sending is paused. You can still preview and copy drafts and record a manual send after it happens."}
         </div>
       )}
 
@@ -102,7 +102,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
         <CardHeader>
           <CardTitle>{t("ap.queueTitle", { count: rows.length })}</CardTitle>
           <CardDescription>{t("ap.batchHint")}</CardDescription>
-          {awaiting > 0 && (
+          {!sendingPaused && awaiting > 0 && (
             <div className="flex flex-wrap gap-2 pt-2">
               {Object.entries(toneCounts).filter(([, n]) => n > 0).map(([tone, n]) => (
                 <form key={tone} action={batchApproveAction}>
@@ -121,13 +121,13 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
         </CardHeader>
         <CardContent>
           <Table>
-            <thead>
+            <thead className="hidden xl:table-header-group">
               <tr>
                 <Th>{t("ap.thCustomer")}</Th><Th>{t("ap.thInvoice")}</Th><Th>{t("ap.thRule")}</Th>
                 <Th>{t("ap.thTone")}<InfoHint text={t("ap.hintTone")} className="ml-1" /></Th><Th>{t("ap.thOverdue")}</Th><Th>{t("ap.thStatus")}</Th><Th className="text-right">{t("ap.thAction")}</Th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="block w-full xl:table-row-group">
               {await Promise.all(rows.map(async ({ ev, rule, inv, cust, connection }) => {
                 const approval = approvals.get(ev.id);
                 const over = Math.max(0, daysBetween(new Date(), inv.dueDate));
@@ -140,8 +140,8 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                 const selected = eventVersions.find((version) => version.id === copilotDraft);
                 const draft = base && selected ? renderCopilotDraft(base, selected) : base;
                 return (
-                  <tr key={ev.id} id={`reminder-${ev.id}`}>
-                    <Td>
+                  <tr className="block border-b py-2 xl:table-row xl:py-0" key={ev.id} id={`reminder-${ev.id}`}>
+                    <Td className="block break-words xl:table-cell">
                       {approval && (
                         <details className="mb-2 text-xs">
                           <summary className="cursor-pointer">{lang === "zh" ? "查看待批准的系统邮件" : "Review scheduled email"}</summary>
@@ -152,19 +152,20 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                       )}
                       <span className="font-medium">{cust.name ?? "—"}</span>
                       <span className="block text-xs text-muted-foreground">{cust.email}</span>
+                      <span className="mt-1 block text-sm xl:hidden">{formatMoney(inv.amountRemaining, inv.currency)}</span>
                     </Td>
-                    <Td className="text-muted-foreground">{formatMoney(inv.amountRemaining, inv.currency)}</Td>
-                    <Td className="text-xs text-muted-foreground">
+                    <Td className="hidden text-muted-foreground xl:table-cell">{formatMoney(inv.amountRemaining, inv.currency)}</Td>
+                    <Td className="block text-xs text-muted-foreground xl:table-cell">
                       {t("ap.ruleLabel", { category: t(`category.${rule.category}` as DictKey), offset: rule.offsetDays })}
                     </Td>
-                    <Td><Badge variant={TONE_BADGE[rule.tone] ?? "muted"}>{t(`tone.${rule.tone}` as DictKey)}</Badge></Td>
-                    <Td>{t("ap.day", { days: over })}</Td>
-                    <Td>
+                    <Td className="hidden xl:table-cell"><Badge variant={TONE_BADGE[rule.tone] ?? "muted"}>{t(`tone.${rule.tone}` as DictKey)}</Badge></Td>
+                    <Td className="hidden xl:table-cell">{t("ap.day", { days: over })}</Td>
+                    <Td className="block xl:table-cell">
                       <Badge variant={ev.status === "awaiting_approval" ? "warning" : "info"}>
                         {ev.status === "manual_sent" ? lang === "zh" ? "已确认人工发送" : "Manual send confirmed" : t(`status.${ev.status}` as DictKey)}
                       </Badge>
                     </Td>
-                    <Td>
+                    <Td className="block min-w-0 xl:table-cell">
                       {(eventVersions.length > 0 || (mayGenerate && base && base.action !== "manual_review")) && (
                         <details open={Boolean(selected)} className="mb-2 text-xs">
                           <summary className="cursor-pointer">{lang === "zh" ? "Copilot 草稿版本" : "Copilot draft versions"}</summary>
@@ -194,7 +195,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                           <p className="mt-2 font-medium">{draft.subject}</p>
                           <CopyButton value={draft.subject} label={lang === "zh" ? "复制主题" : "Copy subject"} />
                           <CopyButton value={draft.text} label={lang === "zh" ? "复制正文" : "Copy body"} />
-                          <textarea className="my-2 min-h-36 w-full min-w-56 rounded-md border border-input bg-background p-2" aria-label={lang === "zh" ? "提醒草稿正文" : "Reminder draft body"} readOnly value={draft.text} />
+                          <textarea className="my-2 min-h-36 w-full rounded-md border border-input bg-background p-2 xl:min-w-56" aria-label={lang === "zh" ? "提醒草稿正文" : "Reminder draft body"} readOnly value={draft.text} />
                           <form action={confirmManualReminderAction} className="space-y-2">
                             <input type="hidden" name="eventId" value={ev.id} />
                             <input type="hidden" name="recipient" value={draft.recipient} />
@@ -209,12 +210,12 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                           </form>
                         </details>
                       )}
-                      {ev.status !== "manual_sent" && <div className="flex justify-end gap-2">
-                        <form action={approveEventAction}>
+                      {ev.status !== "manual_sent" && <div className="flex flex-wrap gap-2 xl:justify-end">
+                        {!sendingPaused && <form action={approveEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
                           <input type="hidden" name="reviewedHash" value={approval?.hash ?? ""} />
                           <Button variant="success" size="sm" type="submit" disabled={!approval}>{t("ap.approve")}</Button>
-                        </form>
+                        </form>}
                         <form action={holdEventAction}>
                           <input type="hidden" name="eventId" value={ev.id} />
                           <button type="submit" className="px-1 py-1 text-xs font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline">{t("ap.hold")}</button>

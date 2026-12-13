@@ -12,6 +12,7 @@ export function SiteFooter({ lang }: { lang: Lang }) {
       title: copy.product,
       links: [
         ["/#features", copy.features],
+        ["/audit/demo", lang === "zh" ? "工作台演示" : "Workbench demo"],
         ["/pricing", copy.pricing],
         ["/audit", copy.audit],
         ["/changelog", copy.changelog],
@@ -50,17 +51,17 @@ export function SiteFooter({ lang }: { lang: Lang }) {
   return (
     <footer className="border-t border-border bg-background">
       <div className="mx-auto w-full max-w-[1400px] px-5 py-14 md:px-8 md:py-20">
-        <div className="grid gap-10 lg:grid-cols-[1.7fr_repeat(4,1fr)]">
-          <div className="max-w-sm">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-8 lg:grid-cols-[1.7fr_repeat(4,1fr)]">
+          <div className="col-span-2 max-w-sm lg:col-span-1">
             <BrandLogo />
             <p className="mt-4 text-sm leading-6 text-muted-foreground">{copy.tagline}</p>
-            <p className="mt-5 rounded-full border border-border bg-card/60 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+            <p className="mt-3 text-xs leading-5 text-muted-foreground">
               {copy.access}
             </p>
           </div>
           {columns.map((column) => (
             <div key={column.title}>
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-foreground">{column.title}</p>
+              <p className="text-sm font-semibold text-foreground">{column.title}</p>
               <ul className="mt-4 space-y-2.5">
                 {column.links.map(([href, label]) => (
                   <li key={href}>

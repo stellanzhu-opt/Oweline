@@ -3,7 +3,7 @@ import LegalPage from "@/components/marketing/legal-page";
 
 export const metadata: Metadata = {
   title: "Data Processing Addendum",
-  alternates: { canonical: "/dpa", languages: { en: "/dpa", "zh-CN": "/dpa" } },
+  alternates: { canonical: "/dpa" },
 };
 
 export default function DpaPage() {

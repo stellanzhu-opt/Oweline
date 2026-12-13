@@ -3,7 +3,7 @@ import LegalPage from "@/components/marketing/legal-page";
 
 export const metadata: Metadata = {
   title: "Refund and Cancellation Policy",
-  alternates: { canonical: "/refund", languages: { en: "/refund", "zh-CN": "/refund" } },
+  alternates: { canonical: "/refund" },
 };
 
 export default function Page() {

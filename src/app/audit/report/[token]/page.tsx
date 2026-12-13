@@ -66,7 +66,14 @@ export default async function AuditReportPage({ params }: { params: Promise<{ to
               <CardHeader><CardTitle>{t("report.failTitle")}</CardTitle></CardHeader>
               <CardContent className="flex-1">
                 <p className="text-sm">{t("report.failCount", { count: s.failureCount })}</p>
-                <div className="mt-4 space-y-2 text-sm text-muted-foreground"><p>{t("report.resolved", { count: s.resolvedCount })} — {t("report.stripeAuto", { count: s.stripeAutoCount })}</p><p>{t("report.ourFlow", { count: s.ourFlowCount })}</p></div>
+                <div className="mt-4 space-y-2 text-sm text-muted-foreground">
+                  <p>{t("report.resolved", { count: s.resolvedCount })}</p>
+                  {s.paymentEvidence?.basis !== "ledger" && <>
+                    <p className="font-medium">{lang === "zh" ? "历史推断 · 已解决失败记录" : "Legacy heuristic · Resolved failure records"}</p>
+                    <p>{lang === "zh" ? `${s.stripeAutoCount} 条在付款前 14 天内未观察到 Oweline 跟进` : `${s.stripeAutoCount} with no Oweline follow-up observed in the 14 days before payment`}</p>
+                    <p>{lang === "zh" ? `${s.ourFlowCount} 条在付款前 14 天内观察到 Oweline 跟进` : `${s.ourFlowCount} with an Oweline follow-up observed in the 14 days before payment`}</p>
+                  </>}
+                </div>
               </CardContent>
               <CardContent className="rounded-b-2xl rounded-t-none border-t border-border bg-primary/5">
                 <Link href="/login"><Button className="w-full">{t("report.cta")}<ArrowRight /></Button></Link>

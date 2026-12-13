@@ -22,13 +22,28 @@ it("requires current evidence for the actual provider and the commercial receiva
   expect(receivablesPurposeApproved({ ...evidence, expiresAt: now.toISOString() }, "resend", now)).toBe(false);
   expect(receivablesPurposeApproved({ ...evidence, revokedAt: now.toISOString() }, "resend", now)).toBe(false);
   expect(receivablesPurposeApproved(evidence, "resend", now)).toBe(true);
-  const account = { provider: "resend", role: "merchant", enabled: true, policyStatus: "approved",
-    reviewedAt: new Date(evidence.reviewedAt), receivablesApproval: evidence };
-  expect(accountAllowsReceivables(account, "resend", "managed_esp", now)).toBe(true);
-  expect(accountAllowsReceivables({ ...account, receivablesApproval: null }, "resend", "managed_esp", now)).toBe(false);
-  expect(accountAllowsReceivables({ ...account, role: "byo_esp" }, "resend", "managed_esp", now)).toBe(false);
-  expect(accountAllowsReceivables(account, "resend", "byo_esp", now)).toBe(false);
-  expect(accountAllowsReceivables({ ...account, enabled: false }, "resend", "managed_esp", now)).toBe(false);
+  const account = { provider: "google", role: "mailbox", enabled: true, policyStatus: "approved",
+    reviewedAt: new Date(evidence.reviewedAt), receivablesApproval: { ...evidence, provider: "google" } };
+  expect(accountAllowsReceivables(account, "google", "gmail_api", now)).toBe(true);
+  expect(accountAllowsReceivables({ ...account, receivablesApproval: null }, "google", "gmail_api", now)).toBe(false);
+  expect(accountAllowsReceivables({ ...account, role: "byo_esp" }, "google", "gmail_api", now)).toBe(false);
+  expect(accountAllowsReceivables(account, "google", "byo_esp", now)).toBe(false);
+  expect(accountAllowsReceivables({ ...account, enabled: false }, "google", "gmail_api", now)).toBe(false);
+});
+
+it.each([
+  { provider: "resend", role: "merchant", transport: "managed_esp" },
+  { provider: "byo_resend", role: "byo_esp", transport: "byo_esp" },
+] as const)("blocks commercial receivables on $provider even with a stored approval", async ({ provider, role, transport }) => {
+  const now = new Date();
+  const approvedAccount = { provider, role, enabled: true, policyStatus: "approved", reviewedAt: now,
+    receivablesApproval: { provider, purpose: "commercial_receivables", reference: "prior-record",
+      reviewedAt: now.toISOString(), expiresAt: new Date(now.getTime() + 86_400_000).toISOString() } };
+  expect(accountAllowsReceivables(approvedAccount, provider, transport, now)).toBe(false);
+  vi.stubEnv("NODE_ENV", "production");
+  select.mockResolvedValue([approvedAccount]);
+  await expect(assertTransportPurpose("customer", { providerAccountId: "scope-account", provider, transportKind: transport }))
+    .rejects.toMatchObject({ state: "definitely_rejected", code: "receivables_policy_blocked" });
 });
 
 it("checks scope before real customer mail but preserves separate test and system purposes", async () => {

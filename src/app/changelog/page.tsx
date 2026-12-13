@@ -7,7 +7,7 @@ import { Badge, Card } from "@/components/ui";
 import { changelog } from "@/content/library";
 import { getLang } from "@/i18n";
 
-export const metadata: Metadata = { title: "Changelog", description: "Product updates, reliability fixes and roadmap decisions for Oweline." };
+export const metadata: Metadata = { title: "Changelog", description: "Product updates, reliability fixes and roadmap decisions for Oweline.", alternates: { canonical: "/changelog" } };
 
 export default async function ChangelogPage() {
   const lang = await getLang();

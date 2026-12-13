@@ -46,7 +46,9 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
     { value: "", label: lang === "zh" ? "全部" : "All", count: total },
     ...OUTBOX_STATUSES
       .filter((s) => (countMap.get(s) ?? 0) > 0)
-      .map((s) => ({ value: s, label: t(`status.${s}` as DictKey), count: countMap.get(s) ?? 0 })),
+      .map((s) => ({ value: s, label: s === "sent"
+        ? (lang === "zh" ? "服务商已接受" : "Accepted by provider")
+        : t(`status.${s}` as DictKey), count: countMap.get(s) ?? 0 })),
   ];
 
   return (
@@ -85,6 +87,9 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
                         ? (lang === "zh" ? "服务商已接受" : "Accepted by provider")
                         : t(`status.${m.status}` as DictKey)}
                     </Badge>
+                      {m.status === "unknown" && <p className="mt-1 max-w-48 text-xs text-muted-foreground">
+                        {lang === "zh" ? "请在服务商核对投递状态后再决定下一步。" : "Check the provider's delivery record before following up."}
+                      </p>}
                   </Td>
                   <Td>
                     <details>
